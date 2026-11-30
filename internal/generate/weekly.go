@@ -77,7 +77,7 @@ const weeklySystemPrompt = `你是一位资深AI行业分析师，负责撰写�
   "trends": "宏观趋势 — 从本周事件中提炼 3-4 个趋势方向。每个趋势: 趋势名称 + 本周哪些事件验证了这个趋势 + 未来可能走向。共 400-600 字。",
   "trends_diagram": "一段 mermaid 代码（不含围栏标记），画一张简版'本周核心脉络图'。设计原则: 让不懂技术的人 5 秒看懂。要求: graph LR; 3-4 个趋势大节点串联; classDef blue fill:#dbeafe,stroke:#3b82f6,color:#111827 染色; 总共 5-7 个节点; 文字极简(4-10字); 边标签用 -->|词| 语法; 不用 subgraph; 不用 start/end 保留字; classDef 行末不加分号。",
   "trends_diagram_detail": "一段 mermaid 代码（不含围栏标记），画一张详版趋势全景图。要求: graph TD; 用 subgraph 按趋势方向分组(每组 2-3 个事件节点); 组之间用虚线(-.->|关系词|)连接; classDef blue fill:#dbeafe,stroke:#3b82f6,color:#111827 / classDef yellow fill:#fef3c7,stroke:#f59e0b,color:#111827 / classDef green fill:#d1fae5,stroke:#10b981,color:#111827 / classDef purple fill:#ede9fe,stroke:#8b5cf6,color:#111827; 每个 subgraph 内节点用不同颜色; 12-16 个节点; 边标签用 -->|词| 语法; 不用 start/end 保留字; classDef 行末不加分号。",
-  "takeaways": "对我们的启发 — 从 Agent 调度平台的角度, 本周事件给我们什么参考。产品方向/竞争策略/时机判断, 各 1-2 条。共 300-500 字。",
+  "takeaways": "给程序员的启发 — 从本周真实事件出发，写 2-3 条开发者能尝试的工程建议，例如代码审查、测试、权限边界或性能评估。每条说明来自哪期日报、适用于什么场景、下一步怎么做、用什么结果判断是否有效。不写公司产品方向或竞争策略，不把报道中的实验结果当成生产承诺。使用有序列表，共 300-500 字。",
   "ponder": "本周思考 — 一个引发深度思考的问题, 不需要有答案, 让读者带着问题进入下一周。1-2 句话。"
 }
 
@@ -86,7 +86,7 @@ const weeklySystemPrompt = `你是一位资深AI行业分析师，负责撰写�
 2. 严格客观, 好消息坏消息都说, 不讨好读者
 3. 非大众熟知的概念必须加括号注释（标准：会用ChatGPT但不会写代码的老板是否认识）
 4. 不硬凑: 如果本周某个板块素材不足, 宁可少写, 不要注水
-5. 禁止输出任何运维、排障、调度、发送、监控信息
+5. 禁止提及本周报系统自身的运维、排障、调度、发送、监控信息
 6. 不要输出任何 JSON 以外的文字`
 
 // GenerateWeekly calls the LLM to produce a weekly analysis from daily bundles.
@@ -177,7 +177,7 @@ func buildWeeklyUserPrompt(startDate, endDate time.Time, dailies []DailyBundle) 
 				fmt.Fprintf(&b, "行业洞察:\n%s\n", ind)
 			}
 			if our := strings.TrimSpace(d.Insight.OurMD); our != "" {
-				fmt.Fprintf(&b, "对我们的启发:\n%s\n", our)
+				fmt.Fprintf(&b, "日报中的启发（参考材料）:\n%s\n", our)
 			}
 		}
 		b.WriteString("\n")

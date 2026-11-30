@@ -1245,7 +1245,7 @@ footer a { color: var(--fg-muted); }
       {{end}}
       {{if .TakeawayHTML}}
       <div class="takeaway">
-        <h2>💭 对我们的启发（今日 {{.TakeawayCount}} 条）</h2>
+        <h2>💭 给程序员的启发（今日 {{.TakeawayCount}} 条）</h2>
         {{.TakeawayHTML}}
       </div>
       {{end}}

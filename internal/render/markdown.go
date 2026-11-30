@@ -53,7 +53,7 @@ func sectionDisplayTitle(sec SectionMeta) string {
 //  3. The "今日摘要" block (wrapped in a fenced code block)
 //  4. One H3 block per section, containing its items' BodyMD verbatim
 //  5. A horizontal rule separator
-//  6. The "📊 行业洞察" and "💭 对我们的启发" insight blocks with
+//  6. The "📊 行业洞察" and "💭 给程序员的启发" insight blocks with
 //     dynamically-computed bullet counts in their headers
 //
 // Items are assumed to already carry compose-stage numbering in their
@@ -165,7 +165,7 @@ func RenderMarkdown(issue *store.Issue, items []*store.IssueItem, insight *store
 
 	if ourMD != "" {
 		ourN := countNumberedLines(ourMD)
-		fmt.Fprintf(&b, "### 💭 对我们的启发（今日 %d 条）\n\n", ourN)
+		fmt.Fprintf(&b, "### 💭 %s（今日 %d 条）\n\n", TakeawaysTitle, ourN)
 		b.WriteString(ourMD)
 		if !strings.HasSuffix(ourMD, "\n") {
 			b.WriteString("\n")

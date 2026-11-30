@@ -147,7 +147,7 @@ func buildSlackPayload(r *RenderedIssue) map[string]any {
 				"type": "section",
 				"text": map[string]any{
 					"type": "mrkdwn",
-					"text": fmt.Sprintf("*💭 对我们的启发（今日%d条）*\n\n%s", count, convertToSlackMrkdwn(ourMD)),
+					"text": fmt.Sprintf("*💭 给程序员的启发（今日%d条）*\n\n%s", count, convertToSlackMrkdwn(ourMD)),
 				},
 			})
 			blocks = append(blocks, map[string]any{"type": "divider"})
