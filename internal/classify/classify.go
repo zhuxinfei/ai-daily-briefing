@@ -265,9 +265,13 @@ func (c *llmClassifier) Classify(
 		}
 	}
 
-	// Pass 3 — bucket assigned items, fallback-classify unassigned ones.
-	for id, it := range byID {
-		sec, ok := assigned[id]
+	// Pass 3 — keep rank order so compose's section cap keeps the top items.
+	for _, it := range items {
+		if it == nil || byID[it.ID] != it {
+			continue
+		}
+		delete(byID, it.ID)
+		sec, ok := assigned[it.ID]
 		if !ok {
 			sec = fallbackSection(it)
 		}

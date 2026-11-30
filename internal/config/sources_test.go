@@ -10,8 +10,7 @@ const aiConfigPath = "../../config/ai.yaml"
 // TestAIDomainHasEnabledProjectSource 固化导致 2026-09 开源TOP项目整版空白的
 // 结构前提: opensource 板块只由 category=project 的源喂养 —
 //   - classify 的确定性规则把 project 直接映射到 opensource;
-//   - run.go 的 opensource 兜底 (backfillOpenSourceCoverageFromPool) 只从
-//     category=project 的候选里捞人.
+//   - run.go 的高星发现位由 category=project 的 GitHub Search 源提供.
 //
 // 也就是说, 只要没有"启用的 project 源", 这个板块就必然空, 而且 pipeline
 // 本身不会失败 (它只是安静地跳过). 这条断言让那种情况在 CI 里直接炸掉,

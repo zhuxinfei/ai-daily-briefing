@@ -101,9 +101,6 @@ func (s *rssSource) Fetch(ctx context.Context) ([]*store.RawItem, error) {
 		} else if fi.UpdatedParsed != nil {
 			published = fi.UpdatedParsed.UTC()
 		}
-		if published.IsZero() {
-			published = now
-		}
 
 		author := ""
 		if fi.Author != nil {

@@ -4,7 +4,7 @@
 #   - AI researcher blogs (Mollick / Willison / J.Clark / Raschka / L.Weng)
 #   - Chinese tech blogs (baoyu / ruanyifeng)
 #   - Papers (arxiv cs.AI / cs.LG / HuggingFace)
-#   - Code (ossinsight GitHub trending)
+#   - Code (GitHub Trending + recently active high-star AI repositories)
 #   - Community (HN top / Reddit r/ML + r/LocalLLaMA)
 #   - Chinese news fallback (Google News RSS)
 #   - Anthropic (HTML scraping, no public RSS)
@@ -138,8 +138,8 @@ sections:
 #   huggingface_papers - HF daily papers HTML (hf_papers.go)
 #   anthropic_news  - anthropic.com/news HTML (anthropic.go)
 #   google_news     - Google News RSS search (gnews.go)
-#   github_trending - github.com/trending HTML, or a topone-style JSON proxy
-#                     (github_trending.go)
+#   github_trending - github.com/trending HTML (github_trending.go)
+#   github_search   - recently active high-star repos by topic (github_search.go)
 #   ossinsight      - ossinsight.io GitHub trending API (ossinsight.go).
 #                     ⚠️ 该接口已于 2026-09 停用, 见下方 gh-trending 注释.
 sources:
@@ -294,28 +294,43 @@ sources:
     enabled: true
     priority: 9
 
-  # === Open source (GitHub trending) ===
-  #
-  # 这是 opensource 板块 (开源TOP项目) 唯一的数据源, 也是 category=project
-  # 的唯一来源 — run.go 的 opensource 兜底只从 category=project 的候选里捞人,
-  # 所以这一条断掉 = 整个板块空 (2026-09-01~09-17 的实际故障).
-  #
-  # 2026-09-17 换源: ossinsight 已停用 /v1/trends/repos 排行接口, 现在恒定
-  # 返回空 rowset 并附 data_quality.status=unavailable (其 GitHub 事件采集
-  # 跌到基线的 0.3%, 排序已无意义; 官方说明 ossinsight.io/docs/data-quality).
-  # 最后一次正常抓取是 2026-08-31 (100 items), 09-01 起每轮
-  # "[WARN] ossinsight: no rows in response" → classify opensource → 0 items.
-  #
-  # 改用官方 trending 页: 无需 key、无需第三方代理, 语义和原来一致 —
-  # 看的是"当下最热", 不限 repo 创建时间, 所以 Seedance 2.0 这类
-  # "老项目 + 大版本 → 冲榜"照样会出现.
-  # since 选项: daily / weekly / monthly.
+  # === Open source (GitHub Trending + active high-star AI projects) ===
+  # Weekly Trending is the main list; daily catches breakouts outside it.
+  # Search surfaces established AI projects absent from both lists.
+  # OSSInsight's trends endpoint stopped returning data in September 2026.
+  - id: gh-trending-weekly
+    type: github_trending
+    category: project
+    name: "GitHub Trending (weekly)"
+    url: "https://github.com/trending"
+    since: weekly
+    enabled: true
+    priority: 10
+
   - id: gh-trending
     type: github_trending
     category: project
     name: "GitHub Trending"
     url: "https://github.com/trending"
     since: daily
+    enabled: true
+    priority: 10
+
+  - id: gh-search-ai-agents
+    type: github_search
+    category: project
+    name: "GitHub Search (AI agents)"
+    url: "https://api.github.com/search/repositories"
+    topic: ai-agents
+    enabled: true
+    priority: 10
+
+  - id: gh-search-llm
+    type: github_search
+    category: project
+    name: "GitHub Search (LLM)"
+    url: "https://api.github.com/search/repositories"
+    topic: llm
     enabled: true
     priority: 10
 

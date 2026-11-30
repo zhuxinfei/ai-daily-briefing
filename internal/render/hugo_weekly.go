@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"briefing-v3/internal/store"
@@ -30,13 +29,7 @@ func WriteWeeklyPost(
 		return "", fmt.Errorf("weekly hugo: weekly is nil")
 	}
 
-	// Read basePath from hugo.yaml for GitHub Pages subpath support.
-	basePath := ""
-	if hugoYAML, err := os.ReadFile(filepath.Join(siteDir, "hugo.yaml")); err == nil {
-		if m := regexp.MustCompile(`(?m)^baseURL:\s*https?://[^/]+(/.+?)/?$`).FindSubmatch(hugoYAML); len(m) > 1 {
-			basePath = string(m[1])
-		}
-	}
+	basePath := hugoBasePath(siteDir)
 
 	// --- directory ---
 	weeklyDir := filepath.Join(siteDir, "content", "cn", "blog", "weekly")
@@ -78,8 +71,8 @@ func WriteWeeklyPost(
 		if err := os.MkdirAll(targetDir, 0o755); err == nil {
 			targetPath := filepath.Join(targetDir, "header.png")
 			if err := copyFile(heroSrc, targetPath); err == nil {
-				heroPrefix = fmt.Sprintf("![AI 周报大字报 · %s](/images/cards/%s/header.png)\n\n",
-					weeklyDateStr, weeklyDateStr)
+				heroPrefix = fmt.Sprintf("![AI 周报大字报 · %s](%s/images/cards/%s/header.png)\n\n",
+					weeklyDateStr, basePath, weeklyDateStr)
 			}
 		}
 	}
