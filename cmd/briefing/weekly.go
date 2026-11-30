@@ -341,13 +341,13 @@ func buildWeeklySlackBlocks(w *store.WeeklyIssue, dailyIssues []*store.Issue, we
 		}
 	}
 
-	// 4. 对我们的启发（有序列表）
+	// 4. 给程序员的启发（有序列表）
 	if t := strings.TrimSpace(w.TakeawaysMD); t != "" {
 		cleaned := cleanForSlack(t, 800)
 		cleaned = ensureOrderedList(cleaned)
 		blocks = append(blocks, map[string]any{
 			"type": "section",
-			"text": map[string]any{"type": "mrkdwn", "text": "*💡 对我们的启发*\n\n" + cleaned},
+			"text": map[string]any{"type": "mrkdwn", "text": "*💡 " + render.TakeawaysTitle + "*\n\n" + cleaned},
 		})
 	}
 

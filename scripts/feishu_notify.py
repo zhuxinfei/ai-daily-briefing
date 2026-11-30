@@ -42,7 +42,7 @@ def extract_section(text, header):
 
 summary = extract_section(content, "今日摘要")
 insight = extract_section(content, "行业洞察")
-takeaways = extract_section(content, "对我们的启发")
+takeaways = extract_section(content, "给程序员的启发") or extract_section(content, "对我们的启发")
 
 # Clean markdown for Feishu card
 def clean_for_feishu(text):
@@ -88,7 +88,7 @@ if insight:
 if takeaways:
     elements.append({
         "tag": "div",
-        "text": {"tag": "lark_md", "content": f"**💭 对我们的启发**\n{takeaways[:1000]}"}
+        "text": {"tag": "lark_md", "content": f"**💭 给程序员的启发**\n{takeaways[:1000]}"}
     })
     elements.append({"tag": "hr"})
 

@@ -55,9 +55,9 @@ type ValidationResult struct {
 	OurRaw      string
 }
 
-// splitInsightRegex splits on the "💭 对我们的启发" header, optionally eating leading
-// '#' markers. Mirrors the JS split regex.
-var splitInsightRegex = regexp.MustCompile(`(?:#{1,6}\s*)?💭\s*对我们的启发[^）]*[）)]?\s*`)
+// Match a complete heading line so an omitted item count never consumes the body.
+// The legacy heading is accepted for compatibility.
+var splitInsightRegex = regexp.MustCompile(`(?m)^[ \t]*(?:#{1,6}[ \t]*)?💭[ \t]*(?:给程序员的启发|对我们的启发)[ \t]*(?:[（(][^）)\r\n]*[）)])?[ \t]*\r?$`)
 
 // industryHeaderRegex strips the "📊 行业洞察" header from the industry chunk.
 var industryHeaderRegex = regexp.MustCompile(`(?:#{1,6}\s*)?📊\s*行业洞察[^）]*[）)]?\s*\n*`)
@@ -151,7 +151,7 @@ func ValidateInsight(raw string) ValidationResult {
 	var reasons []string
 
 	if industryRaw == "" || ourRaw == "" {
-		reasons = append(reasons, "缺少\"行业洞察\"或\"对我们的启发\"模块")
+		reasons = append(reasons, "缺少\"行业洞察\"或\"给程序员的启发\"模块")
 	}
 
 	industryCount := countNumberedItems(industryRaw)
@@ -163,13 +163,13 @@ func ValidateInsight(raw string) ValidationResult {
 	}
 	if ourCount < 2 || ourCount > 3 {
 		reasons = append(reasons,
-			"对我们的启发条数异常（当前 "+itoa(ourCount)+" 条）")
+			"给程序员的启发条数异常（当前 "+itoa(ourCount)+" 条）")
 	}
 	if !hasSequentialNumbering(industryRaw) {
 		reasons = append(reasons, "行业洞察编号不连续或未从 1 开始")
 	}
 	if !hasSequentialNumbering(ourRaw) {
-		reasons = append(reasons, "对我们的启发编号不连续或未从 1 开始")
+		reasons = append(reasons, "给程序员的启发编号不连续或未从 1 开始")
 	}
 	if industryCount > 0 && strings.Count(industryRaw, "【洞察】") < industryCount {
 		reasons = append(reasons, "行业洞察缺少对应的【洞察】判断行")

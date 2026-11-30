@@ -3011,7 +3011,7 @@ func prodPublishIssues(ctx context.Context, rendered *publish.RenderedIssue) []s
 		issues = append(issues, "缺少完整行业洞察")
 	}
 	if rendered.Insight == nil || strings.TrimSpace(rendered.Insight.OurMD) == "" {
-		issues = append(issues, "缺少完整对我们的启发")
+		issues = append(issues, "缺少完整给程序员的启发")
 	}
 	if strings.TrimSpace(rendered.Issue.Summary) == "" {
 		issues = append(issues, "缺少完整今日摘要")

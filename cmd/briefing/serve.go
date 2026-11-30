@@ -390,7 +390,7 @@ func loadIssueContext(dbPath, issueDate string) string {
 			fmt.Fprintf(&b, "【行业洞察】\n%s\n\n", im)
 		}
 		if om := strings.TrimSpace(insight.OurMD); om != "" {
-			fmt.Fprintf(&b, "【对我们的启发】\n%s\n\n", om)
+			fmt.Fprintf(&b, "【给程序员的启发】\n%s\n\n", om)
 		}
 	}
 	// Hard cap context so we don't blow the token budget on a huge

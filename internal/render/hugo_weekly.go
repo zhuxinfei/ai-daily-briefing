@@ -10,6 +10,8 @@ import (
 	"briefing-v3/internal/store"
 )
 
+const TakeawaysTitle = "给程序员的启发"
+
 // WriteWeeklyPost renders a weekly report as a Hextra blog post under
 // {siteDir}/content/cn/blog/weekly/{isoYear}-W{ww}.md. The blog type
 // gives it a card-list layout (no sidebar), matching the hubtoday pattern.
@@ -144,7 +146,7 @@ func WriteWeeklyPost(
 		body.WriteString("\n\n---\n\n")
 	}
 	if s := strings.TrimSpace(weekly.TakeawaysMD); s != "" {
-		body.WriteString("## 对我们的启发\n\n")
+		body.WriteString("## " + TakeawaysTitle + "\n\n")
 		body.WriteString(s)
 		body.WriteString("\n\n---\n\n")
 	}

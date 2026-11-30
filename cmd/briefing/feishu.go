@@ -123,7 +123,7 @@ func buildFeishuDailyCard(insight *store.IssueInsight, summary, dateZH, reportUR
 		{"tag": "hr"},
 		{"tag": "div", "text": map[string]any{
 			"tag":     "lark_md",
-			"content": slackMrkdwnToLarkMd(fmt.Sprintf("**💭 对我们的启发（今日 %d 条）**\n\n%s", ourN, ourMD)),
+			"content": slackMrkdwnToLarkMd(fmt.Sprintf("**💭 %s（今日 %d 条）**\n\n%s", render.TakeawaysTitle, ourN, ourMD)),
 		}},
 		{"tag": "hr"},
 		{"tag": "div", "text": map[string]any{
@@ -191,14 +191,14 @@ func buildFeishuWeeklyCard(weekly *store.WeeklyIssue, weeklyPageURL string) map[
 		}
 	}
 
-	// 💡 对我们的启发
+	// 💡 给程序员的启发
 	if takeawayMD != "" {
 		cleaned := cleanForSlack(takeawayMD, 800)
 		cleaned = ensureOrderedList(cleaned)
 		elements = append(elements, map[string]any{
 			"tag": "div", "text": map[string]any{
 				"tag":     "lark_md",
-				"content": slackMrkdwnToLarkMd("*💡 对我们的启发*\n\n" + cleaned),
+				"content": slackMrkdwnToLarkMd("*💡 " + render.TakeawaysTitle + "*\n\n" + cleaned),
 			},
 		})
 	}

@@ -103,7 +103,7 @@ type IssueInsight struct {
 	ID          int64
 	IssueID     int64
 	IndustryMD  string // 3-4 行业洞察 bullets (markdown)
-	OurMD       string // 2-3 对我们的启发 bullets (markdown)
+	OurMD       string // 2-3 给程序员的启发 bullets (markdown)
 	Model       string // e.g. "gpt-5.4"
 	Temperature float64
 	RetryCount  int // how many repair attempts were needed
@@ -131,7 +131,7 @@ type WeeklyIssue struct {
 	TrendsMD            string // 宏观趋势
 	TrendsDiagram       string // Mermaid simple diagram for trends
 	TrendsDiagramDetail string // Mermaid detailed diagram for trends
-	TakeawaysMD         string // 对我们的启发
+	TakeawaysMD         string // 给程序员的启发
 	PonderMD            string // 本周思考
 	FullMD              string // rendered full markdown
 	DailyIssueIDs       string // JSON array of daily issue IDs

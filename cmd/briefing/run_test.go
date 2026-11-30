@@ -249,7 +249,7 @@ func TestProdPublishIssues(t *testing.T) {
 			Issue: &store.Issue{Summary: "1. 今日摘要"},
 			Insight: &store.IssueInsight{
 				IndustryMD: "1. 行业洞察",
-				OurMD:      "1. 对我们的启发",
+				OurMD:      "1. 给程序员的启发",
 			},
 			ReportURL: "https://briefing.example.com/2026/2026-04/2026-04-12/",
 		}
@@ -268,34 +268,34 @@ func TestProdPublishIssues(t *testing.T) {
 		}{
 			{
 				name:    "every module present",
-				summary: "1. 今日摘要", industryMD: "1. 行业洞察", ourMD: "1. 对我们的启发",
+				summary: "1. 今日摘要", industryMD: "1. 行业洞察", ourMD: "1. 给程序员的启发",
 				want: nil,
 			},
 			{
 				name:    "行业洞察 missing",
-				summary: "1. 今日摘要", ourMD: "1. 对我们的启发",
+				summary: "1. 今日摘要", ourMD: "1. 给程序员的启发",
 				want: []string{"缺少完整行业洞察"},
 			},
 			{
-				name:    "对我们的启发 missing",
+				name:    "给程序员的启发 missing",
 				summary: "1. 今日摘要", industryMD: "1. 行业洞察",
-				want: []string{"缺少完整对我们的启发"},
+				want: []string{"缺少完整给程序员的启发"},
 			},
 			{
 				name:    "今日摘要 missing",
-				summary: "", industryMD: "1. 行业洞察", ourMD: "1. 对我们的启发",
+				summary: "", industryMD: "1. 行业洞察", ourMD: "1. 给程序员的启发",
 				want: []string{"缺少完整今日摘要"},
 			},
 			{
 				name: "every module missing",
-				want: []string{"缺少完整行业洞察", "缺少完整对我们的启发", "缺少完整今日摘要"},
+				want: []string{"缺少完整行业洞察", "缺少完整给程序员的启发", "缺少完整今日摘要"},
 			},
 			{
 				// The checks use strings.TrimSpace, so whitespace must read as
 				// absent — a section of blank lines is not content.
 				name:    "whitespace-only counts as missing",
 				summary: "   ", industryMD: "\n\t ", ourMD: " ",
-				want: []string{"缺少完整行业洞察", "缺少完整对我们的启发", "缺少完整今日摘要"},
+				want: []string{"缺少完整行业洞察", "缺少完整给程序员的启发", "缺少完整今日摘要"},
 			},
 		}
 		for _, tc := range cases {
@@ -321,7 +321,7 @@ func TestProdPublishIssues(t *testing.T) {
 			Insight:   nil,
 			ReportURL: nonPublicURL,
 		}
-		want := []string{"缺少完整行业洞察", "缺少完整对我们的启发"}
+		want := []string{"缺少完整行业洞察", "缺少完整给程序员的启发"}
 		if got := prodPublishIssues(context.Background(), rendered); !slices.Equal(got, want) {
 			t.Errorf("nil Insight: prodPublishIssues() = %v, want %v", got, want)
 		}
