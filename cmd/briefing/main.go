@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"briefing-v3/internal/config"
-	"briefing-v3/internal/render"
 	"briefing-v3/internal/store"
 )
 
@@ -102,9 +101,6 @@ Commands:
     serve       Start static file server for docs/ (web viewer)
     promote     Manually promote an existing issue to Slack prod channel
     promote-weekly  Re-post the saved weekly Slack payload to Slack prod
-    promote-feishu  Re-post the saved daily Feishu card to Feishu chat
-    promote-weekly-feishu
-                Re-post the saved weekly Feishu card to Feishu chat
     status      Show the status of a specific issue (v1.0.1: displays issue
                 metadata + per-section item status + recent deliveries)
     help        Show this help message
@@ -113,7 +109,7 @@ Flags (available on most commands):
     -c, --config string   YAML config path (default "config/ai.yaml")
     -d, --date string     Issue date YYYY-MM-DD (default today in Asia/Shanghai)
         --domain string   Domain id (default "ai")
-        --target string   test|auto|prod (default "test")
+        --target string   site|test|auto|prod (default "test")
         --dry-run         Skip actual Slack push
         --no-images       Skip mediaextract / infocard / headline PNG stages
                           (text-only mode, used as an escape hatch when image
@@ -147,7 +143,7 @@ func parseGlobalFlags(args []string) (*globalFlags, []string) {
 	fs.StringVar(&gf.dateStr, "date", "", "issue date YYYY-MM-DD")
 	fs.StringVar(&gf.dateStr, "d", "", "issue date (shorthand)")
 	fs.StringVar(&gf.domain, "domain", "ai", "domain id")
-	fs.StringVar(&gf.target, "target", "test", "test|auto|prod")
+	fs.StringVar(&gf.target, "target", "test", "site|test|auto|prod")
 	fs.BoolVar(&gf.dryRun, "dry-run", false, "skip actual slack push")
 	fs.BoolVar(&gf.noImages, "no-images", false, "skip all image generation stages (mediaextract/infocard/headline)")
 	fs.BoolVar(&gf.mediaOnly, "media-only", false, "regen only: skip infocard template PNGs, use mediaextract og:image instead (hubtoday style)")
@@ -196,7 +192,7 @@ func main() {
 	// v1.0.1 Batch 2.7: 对会推 Slack 或调用 LLM 的命令强制校验 BRIEFING_MODE.
 	// migrate/seed/status/help 不需要 (纯本地, 不推不调).
 	switch cmd {
-	case "run", "repair", "weekly", "regen", "promote", "promote-weekly", "promote-feishu", "promote-weekly-feishu":
+	case "run", "repair", "weekly", "regen", "promote", "promote-weekly":
 		if _, merr := briefingMode(); merr != nil {
 			fmt.Fprintf(os.Stderr, "config error: %v\n", merr)
 			os.Exit(ExitConfigFail)
@@ -231,10 +227,8 @@ func main() {
 		err = promoteCommand(ctx, cfg, date, gf)
 	case "promote-weekly":
 		err = promoteWeeklyCommand(ctx, cfg, date, gf)
-	case "promote-feishu":
-		err = promoteFeishuCommand(ctx, cfg, date, gf)
-	case "promote-weekly-feishu":
-		err = promoteWeeklyFeishuCommand(ctx, cfg, date, gf)
+	case "promote-feishu", "promote-weekly-feishu":
+		err = errors.New("Feishu delivery now runs only after the site deployment and readiness checks")
 	case "status":
 		err = statusCommand(ctx, cfg, date, gf)
 	default:
@@ -518,19 +512,6 @@ func promoteCommand(ctx context.Context, cfg *config.Config, date time.Time, gf 
 		}
 	}
 
-	// #4: promote 加飞书推送 — 跟 run.go 的 prod publish 对齐.
-	// fail-soft: 飞书失败只 warn 不阻断 promote.
-	if issue != nil {
-		insight, ierr := s.GetIssueInsight(ctx, issue.ID)
-		if ierr != nil {
-			fmt.Printf("[WARN] promote: get insight for feishu: %v\n", ierr)
-		}
-		reportURL := buildReportURL(date)
-		publishDailyToFeishu(ctx, insight, issue.Summary, render.FormatDateZH(issue), reportURL)
-	} else {
-		fmt.Println("[WARN] promote: no issue row, skipping feishu push")
-	}
-
 	// 2026-04-22: dry-run + promote 新工作流下, run.go 的 appendSentURLs/Titles
 	// 在 dry-run gate 之后被跳过, 必须在 promote 成功后补上, 否则下一天
 	// pipeline 会重推今天已推的 URL/title. fail-soft: 写入失败只 warn.
@@ -630,52 +611,6 @@ func promoteWeeklyCommand(ctx context.Context, cfg *config.Config, date time.Tim
 	if err := s.MarkWeeklyPublished(ctx, weekly.ID); err != nil {
 		fmt.Printf("[WARN] promote-weekly: mark weekly published: %v\n", err)
 	}
-	return nil
-}
-
-func promoteFeishuCommand(ctx context.Context, cfg *config.Config, date time.Time, gf *globalFlags) error {
-	path := dailyFeishuSnapshotPath(date)
-	return replayFeishuSnapshot(ctx, path, "promote-feishu", gf.dryRun)
-}
-
-func promoteWeeklyFeishuCommand(ctx context.Context, cfg *config.Config, date time.Time, gf *globalFlags) error {
-	path := weeklyFeishuSnapshotPath(date)
-	return replayFeishuSnapshot(ctx, path, "promote-weekly-feishu", gf.dryRun)
-}
-
-func replayFeishuSnapshot(ctx context.Context, path, label string, dryRun bool) error {
-	cardBytes, err := os.ReadFile(path)
-	if err != nil {
-		return fmt.Errorf("read feishu snapshot %s: %w", path, err)
-	}
-	if len(cardBytes) == 0 {
-		return fmt.Errorf("feishu snapshot %s is empty", path)
-	}
-	appID := os.Getenv("FEISHU_APP_ID")
-	appSecret := os.Getenv("FEISHU_APP_SECRET")
-	chatID := os.Getenv("FEISHU_CHAT_ID")
-	if appID == "" || appSecret == "" || chatID == "" {
-		return errors.New("feishu credentials are empty — set FEISHU_APP_ID / FEISHU_APP_SECRET / FEISHU_CHAT_ID in secrets.env")
-	}
-	var card map[string]any
-	if err := json.Unmarshal(cardBytes, &card); err != nil {
-		return fmt.Errorf("parse feishu snapshot %s: %w", path, err)
-	}
-	fmt.Printf("[%s] %s: re-posting snapshot %s to Feishu chat\n",
-		time.Now().Format("15:04:05"), label, path)
-	if dryRun {
-		fmt.Println("dry-run: not posting feishu snapshot")
-		fmt.Println(string(cardBytes))
-		return nil
-	}
-	token, err := feishuGetToken(appID, appSecret)
-	if err != nil {
-		return err
-	}
-	if err := feishuPostCard(ctx, token, chatID, card); err != nil {
-		return err
-	}
-	fmt.Printf("[%s] %s: Feishu post OK\n", time.Now().Format("15:04:05"), label)
 	return nil
 }
 

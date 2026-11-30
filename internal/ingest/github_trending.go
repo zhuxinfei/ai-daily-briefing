@@ -134,7 +134,7 @@ func (s *githubTrendingSource) Fetch(ctx context.Context) ([]*store.RawItem, err
 		items = append(items, &store.RawItem{
 			DomainID:   s.row.DomainID,
 			SourceID:   s.row.ID,
-			ExternalID: e.FullName,
+			ExternalID: githubRepoExternalID(e.FullName, e.ID),
 			URL:        "https://github.com/" + e.FullName,
 			Title:      e.FullName,
 			Author:     splitOwner(e.FullName),
@@ -210,6 +210,14 @@ func trendingRepoFullName(art *goquery.Selection) string {
 		return true
 	})
 	return full
+}
+
+// Preserve URL and identity together for persisted snapshots used during promotion.
+func githubRepoExternalID(slug string, id int64) string {
+	if id <= 0 {
+		return slug
+	}
+	return slug + "#" + strconv.FormatInt(id, 10)
 }
 
 // parseCount reads the first number in a cell, tolerating thousands

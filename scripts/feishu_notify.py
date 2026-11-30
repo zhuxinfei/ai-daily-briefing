@@ -1,27 +1,34 @@
 #!/usr/bin/env python3
-"""Send daily briefing card to Feishu bot webhook."""
-import json, urllib.request, ssl, re, os, sys
+"""Send a report to the Feishu group only once its public page is ready."""
+import json, urllib.request, re, os, sys
+from datetime import date
+from pathlib import Path
+from site_ready import ReportNotReady, wait_for_report
 
 WEBHOOK = os.environ.get("FEISHU_WEBHOOK", "")
 SITE_URL = "https://zhuxinfei.github.io/ai-daily-site"
-FILE = sys.argv[1] if len(sys.argv) > 1 else None
+FILE = Path(sys.argv[1]) if len(sys.argv) > 1 else None
 
-if not FILE or not os.path.exists(FILE):
-    print(f"File not found: {FILE}")
-    sys.exit(1)
+if not WEBHOOK:
+    sys.exit("FEISHU_WEBHOOK is not configured")
+if FILE is None or not FILE.is_file():
+    sys.exit("A generated site report is required")
 
-with open(FILE) as f:
-    content = f.read()
-
-# Extract date for URL
-date_match = re.search(r'(\d{4}/\d{1,2}/\d{1,2})', content)
-date_str = date_match.group(1) if date_match else ""
-if date_str:
-    parts = date_str.split("/")
-    yy, mm, dd = parts[0], parts[1].zfill(2), parts[2].zfill(2)
-    detail_url = SITE_URL + "/" + yy + "/" + yy + "-" + mm + "/" + yy + "-" + mm + "-" + dd + "/"
+content = FILE.read_text(encoding="utf-8")
+frontmatter = content.split("---\n", 2)
+title_match = re.search(r'^title:[ \t]*("[^\n]*")$', frontmatter[1], re.MULTILINE) if len(frontmatter) == 3 and not frontmatter[0] else None
+if not title_match:
+    sys.exit("The report is missing its site title")
+title = json.loads(title_match[1])
+week = re.fullmatch(r"(\d{4})-W(\d{2})", FILE.stem)
+if week:
+    date.fromisocalendar(int(week[1]), int(week[2]), 1)
+    detail_url = f"{SITE_URL}/blog/weekly/{FILE.stem.lower()}/"
+    report_name = "周报"
 else:
-    detail_url = SITE_URL + "/"
+    published = date.fromisoformat(FILE.stem)
+    detail_url = f"{SITE_URL}/{published:%Y/%Y-%m/%Y-%m-%d}/"
+    report_name = "日报"
 
 # Extract sections
 def extract_section(text, header):
@@ -40,9 +47,9 @@ def extract_section(text, header):
             result.append(line)
     return '\n'.join(result).strip()
 
-summary = extract_section(content, "今日摘要")
-insight = extract_section(content, "行业洞察")
-takeaways = extract_section(content, "对我们的启发")
+summary = "" if week else extract_section(content, "今日摘要")
+insight = "" if week else extract_section(content, "行业洞察")
+takeaways = extract_section(content, "给程序员的启发") or extract_section(content, "对我们的启发")
 
 # Clean markdown for Feishu card
 def clean_for_feishu(text):
@@ -88,14 +95,14 @@ if insight:
 if takeaways:
     elements.append({
         "tag": "div",
-        "text": {"tag": "lark_md", "content": f"**💭 对我们的启发**\n{takeaways[:1000]}"}
+        "text": {"tag": "lark_md", "content": f"**💭 给程序员的启发**\n{takeaways[:1000]}"}
     })
     elements.append({"tag": "hr"})
 
 elements.append({
     "tag": "note",
     "elements": [
-        {"tag": "lark_md", "content": f"🔗 [查看完整日报]({detail_url})"}
+        {"tag": "lark_md", "content": f"🔗 [查看完整{report_name}]({detail_url})"}
     ]
 })
 
@@ -104,18 +111,22 @@ card = {
     "card": {
         "config": {"wide_screen_mode": True},
         "header": {
-            "title": {"tag": "plain_text", "content": f"📰 AI资讯日报 {date_str}"},
+            "title": {"tag": "plain_text", "content": f"📰 {title}"},
             "template": "blue"
         },
         "elements": elements
     }
 }
 
-ctx = ssl.create_default_context()
-ctx.check_hostname = False
-ctx.verify_mode = ssl.CERT_NONE
+try:
+    wait_for_report(detail_url, title, content)
+except ReportNotReady as err:
+    sys.exit(f"Site not ready; Feishu notification not sent: {err}")
+
 req = urllib.request.Request(WEBHOOK, data=json.dumps(card).encode(),
     headers={"Content-Type": "application/json"})
-resp = urllib.request.urlopen(req, timeout=10, context=ctx)
-result = json.loads(resp.read())
-print(f"Feishu: code={result.get('code')} — {result.get('msg', 'ok')}")
+with urllib.request.urlopen(req, timeout=10) as resp:
+    result = json.load(resp)
+print(f"Feishu: code={result.get('code')}")
+if result.get("code") != 0:
+    sys.exit(1)

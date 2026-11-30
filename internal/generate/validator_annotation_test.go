@@ -14,12 +14,7 @@ import (
 // 3 + 2 numbered bullets) so the pre-existing hard contract (Reasons) is
 // silent — we then assert on Warnings only for the new soft contracts.
 func TestValidateInsight_AnnotationAndMermaid(t *testing.T) {
-	// skeleton mirrors a real LLM payload: 3 industry bullets + 2 "our"
-	// bullets + a valid mermaid block. Section headers include the
-	// "（今日N条）" suffix the pre-existing splitInsightRegex expects —
-	// without it the split swallows the body because `[^）]*` is greedy.
-	// Skeleton uses ONLY well-known names so it carries zero Warnings by
-	// default; tests layer extra content on top by string substitution.
+	// Use well-known names so only cases that add jargon produce warnings.
 	skeleton := `📊 行业洞察（今日3条）
 1. OpenAI 发布 ChatGPT 新版本。【洞察】重要。
 2. Google Gemini 升级。【洞察】关键。
@@ -27,7 +22,7 @@ func TestValidateInsight_AnnotationAndMermaid(t *testing.T) {
 
 ` + "```mermaid\ngraph LR\nA-->B\n```" + `
 
-💭 对我们的启发（今日2条）
+💭 给程序员的启发（今日2条）
 1. OpenAI 动作说明方向。
 2. Google Gemini 的策略给了参考。
 `
@@ -40,6 +35,16 @@ func TestValidateInsight_AnnotationAndMermaid(t *testing.T) {
 		wantWarnSub   string // substring expected in Warnings (empty = no warn required)
 		noWarnSub     string // substring that MUST NOT appear in Warnings
 	}{
+		{
+			name:   "legacy takeaway heading",
+			raw:    strings.Replace(skeleton, "给程序员的启发", "对我们的启发", 1),
+			wantOK: true,
+		},
+		{
+			name:   "takeaway heading without count keeps the body",
+			raw:    strings.Replace(skeleton, "💭 给程序员的启发（今日2条）", "### 💭 给程序员的启发", 1),
+			wantOK: true,
+		},
 		{
 			name: "case1_jargon_RAG_without_annotation",
 			// Replace a "Gemini" mention with unannotated RAG.

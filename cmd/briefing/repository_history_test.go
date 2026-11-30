@@ -1,49 +1,47 @@
 package main
 
 import (
-	"io"
-	"net/http"
+	"os"
 	"slices"
-	"strings"
 	"testing"
 
 	"briefing-v3/internal/store"
 )
 
-type repoRoundTripper func(*http.Request) (*http.Response, error)
-
-func (f repoRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
-
-func TestHistoricalGitHubRedirectDeduplicatesByRepositoryID(t *testing.T) {
+func TestPublishedRepositoryIdentitySurvivesRenameAndURLReuse(t *testing.T) {
 	t.Chdir(t.TempDir())
-	const old = "https://github.com/kepano/obsidian-skills"
-	const current = "https://github.com/obsidianmd/obsidian-skills"
-	client := &http.Client{Transport: repoRoundTripper(func(req *http.Request) (*http.Response, error) {
-		switch req.URL.String() {
-		case "https://api.github.com/repos/kepano/obsidian-skills":
-			return &http.Response{StatusCode: http.StatusMovedPermanently, Header: http.Header{"Location": {"https://api.github.com/repositories/1126947080"}}, Body: io.NopCloser(strings.NewReader(""))}, nil
-		case "https://api.github.com/repositories/1126947080":
-			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"id":1126947080,"full_name":"obsidianmd/obsidian-skills"}`))}, nil
-		default:
-			t.Fatalf("unexpected request: %s", req.URL)
-			return nil, nil
-		}
-	})}
-	id, stop := fetchGitHubRepoID(t.Context(), client, "kepano/obsidian-skills", "")
-	if id != 1126947080 || stop {
-		t.Fatalf("resolve old URL: id=%d stop=%t", id, stop)
-	}
+	const old = "https://github.com/example/original"
+	const current = "https://github.com/moved/renamed"
 	known := make(sentGitHubRepos)
-	moved := &store.RawItem{URL: current, MetadataJSON: `{"repository_id":1126947080}`}
-	oldIdentity := &store.RawItem{URL: old, MetadataJSON: moved.MetadataJSON}
-	newRepoOnOldURL := &store.RawItem{URL: old, MetadataJSON: `{"repository_id":1234}`}
-	sameName := &store.RawItem{URL: "https://github.com/another/obsidian-skills", MetadataJSON: `{"repository_id":5678}`}
-	legacy := &store.RawItem{URL: old}
-	recordSentGitHubRepos(known, []string{old}, []*store.RawItem{oldIdentity, sameName})
+	moved := &store.RawItem{URL: current, MetadataJSON: `{"repository_id":1111}`}
+	original := &store.RawItem{URL: old, MetadataJSON: moved.MetadataJSON}
+	replacement := &store.RawItem{URL: old, MetadataJSON: `{"repository_id":2222}`}
+	sameName := &store.RawItem{URL: "https://github.com/another/original", MetadataJSON: `{"repository_id":3333}`}
+	recordSentGitHubRepos(known, []string{old}, []*store.RawItem{original, sameName})
 	sent := map[string]bool{old: true}
-	got := dedupRawItemsBySent([]*store.RawItem{moved, newRepoOnOldURL, sameName, legacy}, sent, loadSentGitHubRepos())
-	if !slices.Equal(got, []*store.RawItem{newRepoOnOldURL, sameName}) {
-		t.Fatalf("wanted independent IDs only, got %v", got)
+	got := dedupRawItemsBySent([]*store.RawItem{moved, replacement, sameName}, sent, prepareSentGitHubRepos(sent))
+	if !slices.Equal(got, []*store.RawItem{replacement, sameName}) {
+		t.Fatalf("wanted independent repo IDs only, got %v", got)
+	}
+}
+
+func TestLegacyURLsDoNotAdoptCurrentOccupantID(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir("data", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sentGitHubReposPath, []byte(`{"example/old":[2222]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sent := map[string]bool{
+		"https://github.com/example/old":            true,
+		"https://github.com/kepano/obsidian-skills": true,
+	}
+	replacement := &store.RawItem{URL: "https://github.com/elsewhere/renamed", MetadataJSON: `{"repository_id":2222}`}
+	obsidian := &store.RawItem{URL: "https://github.com/obsidianmd/obsidian-skills", MetadataJSON: `{"repository_id":1126947080}`}
+	got := dedupRawItemsBySent([]*store.RawItem{replacement, obsidian}, sent, prepareSentGitHubRepos(sent))
+	if !slices.Equal(got, []*store.RawItem{replacement}) {
+		t.Fatalf("known Obsidian transfer must be blocked, but unverified legacy IDs must not suppress recommendations: %v", got)
 	}
 }
 

@@ -115,7 +115,7 @@ func (s *githubSearchSource) Fetch(ctx context.Context) ([]*store.RawItem, error
 		})
 		items = append(items, &store.RawItem{
 			DomainID: s.row.DomainID, SourceID: s.row.ID,
-			ExternalID: repo.FullName, URL: "https://github.com/" + repo.FullName,
+			ExternalID: githubRepoExternalID(repo.FullName, repo.ID), URL: "https://github.com/" + repo.FullName,
 			Title: repo.FullName, Author: owner, Content: strings.TrimSpace(repo.Description),
 			PublishedAt: now, FetchedAt: now, MetadataJSON: string(meta),
 		})

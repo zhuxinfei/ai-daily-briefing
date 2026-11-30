@@ -3,6 +3,19 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STATE_BRANCH="${STATE_BRANCH:-automation-state}"
+STATE_REF="refs/heads/$STATE_BRANCH"
+BASELINE="$(git -C "$ROOT_DIR" rev-parse --path-format=absolute --git-path briefing-state-baseline)"
+if [[ ! -f "$BASELINE" ]] || ! read -r restored_ref restored_tip < "$BASELINE" || [[ "$restored_ref" != "$STATE_REF" || -z "$restored_tip" ]]; then
+  echo "[state] refusing to save without a successful restore of $STATE_REF" >&2
+  exit 1
+fi
+
+remote_ref=$(git -C "$ROOT_DIR" ls-remote --heads origin "$STATE_REF")
+remote_tip=${remote_ref%%$'\t'*}
+if [[ "${remote_tip:-absent}" != "$restored_tip" ]]; then
+  echo "[state] remote snapshot changed since restore; refusing to replace it" >&2
+  exit 1
+fi
 WORKTREE_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -12,9 +25,8 @@ trap cleanup EXIT
 
 echo "[state] save branch: ${STATE_BRANCH}"
 
-if git -C "$ROOT_DIR" ls-remote --exit-code --heads origin "$STATE_BRANCH" >/dev/null 2>&1; then
-  git -C "$ROOT_DIR" fetch --depth=1 origin "$STATE_BRANCH"
-  git -C "$ROOT_DIR" worktree add --detach "$WORKTREE_DIR" "origin/${STATE_BRANCH}" >/dev/null
+if [[ "$restored_tip" != absent ]]; then
+  git -C "$ROOT_DIR" worktree add --detach "$WORKTREE_DIR" "$restored_tip" >/dev/null
 else
   git -C "$ROOT_DIR" worktree add --detach "$WORKTREE_DIR" HEAD >/dev/null
   git -C "$WORKTREE_DIR" checkout --orphan "$STATE_BRANCH" >/dev/null 2>&1
@@ -38,18 +50,16 @@ copy_path() {
 
 copy_glob() {
   local pattern="$1"
-  shopt -s nullglob
-  local matches=("$ROOT_DIR"/$pattern)
-  shopt -u nullglob
-
   local match
-  for match in "${matches[@]}"; do
+  shopt -s nullglob
+  for match in "$ROOT_DIR"/$pattern; do
     local rel="${match#"$ROOT_DIR"/}"
     local dst="$WORKTREE_DIR/$rel"
     mkdir -p "$(dirname "$dst")"
     cp -R "$match" "$dst"
     echo "[state] staged $rel"
   done
+  shopt -u nullglob
 }
 
 copy_path "data/briefing.db"

@@ -62,7 +62,7 @@ func TestGitHubSearchFetch(t *testing.T) {
 		t.Fatalf("got %d requests and %d items, want one of each", requests.Load(), len(items))
 	}
 	got := items[0]
-	if got.DomainID != "ai" || got.SourceID != 7 || got.ExternalID != "org/current" ||
+	if got.DomainID != "ai" || got.SourceID != 7 || got.ExternalID != "org/current#12345" ||
 		got.URL != "https://github.com/org/current" || got.Title != "org/current" || got.Author != "org" || got.Content != "A project" {
 		t.Errorf("unexpected RawItem: %+v", got)
 	}

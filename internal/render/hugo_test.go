@@ -1,15 +1,46 @@
 package render
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"briefing-v3/internal/store"
 )
 
 // 2026-04-27 实测 daily 底部周报链接缺 site path 前缀, 浏览器解析到
 // ylzsdafei.github.io 顶级域撞 GitHub Site not found. 这组测试守门:
 // 永远不准 weeklyBackLink 返回裸 host-relative `/blog/weekly/...`,
 // 防止 hugo.go 重构时悄悄 regress.
+
+func TestDailyPostLinksOnlyToAvailableWeeklyReport(t *testing.T) {
+	site := t.TempDir()
+	issue := &store.Issue{IssueDate: time.Date(2026, 11, 29, 0, 0, 0, 0, time.UTC)}
+	for _, available := range []bool{false, true} {
+		if available {
+			weekly := filepath.Join(site, "content", "cn", "blog", "weekly", "2026-W48.md")
+			if err := os.MkdirAll(filepath.Dir(weekly), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(weekly, []byte("已生成的周报"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		path, err := WriteHugoPost(site, issue, nil, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		post, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(string(post), "本周周报："); got != available {
+			t.Errorf("weekly link present = %v, want %v", got, available)
+		}
+	}
+}
 
 func TestWeeklyBackLink_FullURLFromEnv(t *testing.T) {
 	t.Setenv("BRIEFING_REPORT_URL_BASE",

@@ -514,6 +514,13 @@ func (s *sqliteStore) Compact(ctx context.Context) error {
 		return fmt.Errorf("wal_checkpoint: %w", rowErr)
 	}
 
+	var freePages int
+	if err := s.db.QueryRowContext(ctx, `PRAGMA freelist_count`).Scan(&freePages); err != nil {
+		return fmt.Errorf("freelist_count: %w", err)
+	}
+	if freePages == 0 {
+		return nil
+	}
 	if _, err := s.db.ExecContext(ctx, `VACUUM`); err != nil {
 		return fmt.Errorf("vacuum: %w", err)
 	}

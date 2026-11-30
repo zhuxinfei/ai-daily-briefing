@@ -4,11 +4,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"briefing-v3/internal/store"
 )
+
+const TakeawaysTitle = "给程序员的启发"
 
 // WriteWeeklyPost renders a weekly report as a Hextra blog post under
 // {siteDir}/content/cn/blog/weekly/{isoYear}-W{ww}.md. The blog type
@@ -28,13 +29,7 @@ func WriteWeeklyPost(
 		return "", fmt.Errorf("weekly hugo: weekly is nil")
 	}
 
-	// Read basePath from hugo.yaml for GitHub Pages subpath support.
-	basePath := ""
-	if hugoYAML, err := os.ReadFile(filepath.Join(siteDir, "hugo.yaml")); err == nil {
-		if m := regexp.MustCompile(`(?m)^baseURL:\s*https?://[^/]+(/.+?)/?$`).FindSubmatch(hugoYAML); len(m) > 1 {
-			basePath = string(m[1])
-		}
-	}
+	basePath := hugoBasePath(siteDir)
 
 	// --- directory ---
 	weeklyDir := filepath.Join(siteDir, "content", "cn", "blog", "weekly")
@@ -76,8 +71,8 @@ func WriteWeeklyPost(
 		if err := os.MkdirAll(targetDir, 0o755); err == nil {
 			targetPath := filepath.Join(targetDir, "header.png")
 			if err := copyFile(heroSrc, targetPath); err == nil {
-				heroPrefix = fmt.Sprintf("![AI 周报大字报 · %s](/images/cards/%s/header.png)\n\n",
-					weeklyDateStr, weeklyDateStr)
+				heroPrefix = fmt.Sprintf("![AI 周报大字报 · %s](%s/images/cards/%s/header.png)\n\n",
+					weeklyDateStr, basePath, weeklyDateStr)
 			}
 		}
 	}
@@ -144,7 +139,7 @@ func WriteWeeklyPost(
 		body.WriteString("\n\n---\n\n")
 	}
 	if s := strings.TrimSpace(weekly.TakeawaysMD); s != "" {
-		body.WriteString("## 对我们的启发\n\n")
+		body.WriteString("## " + TakeawaysTitle + "\n\n")
 		body.WriteString(s)
 		body.WriteString("\n\n---\n\n")
 	}

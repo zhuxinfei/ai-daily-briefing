@@ -149,7 +149,7 @@ func weeklyCommand(ctx context.Context, cfg *config.Config, date time.Time, gf *
 				fmt.Printf("[WEEKLY GATE WARN] %s\n", w)
 			}
 			stage("weekly gate: warn state — 继续推送但发 alert 标记质量待审")
-			if !gf.dryRun {
+			if gf.target != "site" && !gf.dryRun {
 				alertMsg := buildWeeklyGateAlert(weekly, report)
 				alertBody, _ := json.Marshal(map[string]any{"text": alertMsg})
 				_ = postAlert(ctx, cfg.Slack.TestWebhook, alertBody)
@@ -158,7 +158,7 @@ func weeklyCommand(ctx context.Context, cfg *config.Config, date time.Time, gf *
 			for _, reason := range report.Reasons {
 				fmt.Printf("[WEEKLY GATE FAIL] %s\n", reason)
 			}
-			if !gf.dryRun {
+			if gf.target != "site" && !gf.dryRun {
 				alertMsg := buildWeeklyGateAlert(weekly, report)
 				alertBody, _ := json.Marshal(map[string]any{"text": alertMsg})
 				_ = postAlert(ctx, cfg.Slack.TestWebhook, alertBody)
@@ -192,12 +192,11 @@ func weeklyCommand(ctx context.Context, cfg *config.Config, date time.Time, gf *
 	// --- write Hugo post ---
 	hextraDir := os.Getenv("HEXTRA_SITE_DIR")
 	if hextraDir != "" {
-		hugoPath, hugoErr := render.WriteWeeklyPost(hextraDir, weekly, dailyIssues)
-		if hugoErr != nil {
-			fmt.Printf("[WARN] weekly hugo write failed: %v (continuing)\n", hugoErr)
-		} else {
-			stage(fmt.Sprintf("weekly hugo: wrote %s", hugoPath))
+		hugoPath, err := render.WriteWeeklyPost(hextraDir, weekly, dailyIssues)
+		if err != nil {
+			return fmt.Errorf("write weekly site post: %w", err)
 		}
+		stage(fmt.Sprintf("weekly hugo: wrote %s", hugoPath))
 
 		// Hugo build if HUGO_BIN is set.
 		if hugoBin := os.Getenv("HUGO_BIN"); hugoBin != "" {
@@ -208,6 +207,13 @@ func weeklyCommand(ctx context.Context, cfg *config.Config, date time.Time, gf *
 				stage("weekly: hugo build OK")
 			}
 		}
+	}
+
+	if gf.target == "site" {
+		if hextraDir == "" {
+			return fmt.Errorf("site target requires HEXTRA_SITE_DIR")
+		}
+		return nil
 	}
 
 	// --- Slack publish ---
@@ -267,9 +273,6 @@ func weeklyCommand(ctx context.Context, cfg *config.Config, date time.Time, gf *
 		} else {
 			stage("weekly: slack prod OK")
 		}
-
-		// v1.0.1 Phase 4.5: 飞书推送 (跟 Slack prod 同条件, fail-soft).
-		publishWeeklyToFeishu(ctx, weekly, weeklyPageURL)
 
 		// 与 daily 对齐: prod publish 后 mark weekly_issues.status='published'.
 		// fail-soft: Slack/Feishu 已推, mark 失败只 warn.
@@ -334,13 +337,13 @@ func buildWeeklySlackBlocks(w *store.WeeklyIssue, dailyIssues []*store.Issue, we
 		}
 	}
 
-	// 4. 对我们的启发（有序列表）
+	// 4. 给程序员的启发（有序列表）
 	if t := strings.TrimSpace(w.TakeawaysMD); t != "" {
 		cleaned := cleanForSlack(t, 800)
 		cleaned = ensureOrderedList(cleaned)
 		blocks = append(blocks, map[string]any{
 			"type": "section",
-			"text": map[string]any{"type": "mrkdwn", "text": "*💡 对我们的启发*\n\n" + cleaned},
+			"text": map[string]any{"type": "mrkdwn", "text": "*💡 " + render.TakeawaysTitle + "*\n\n" + cleaned},
 		})
 	}
 

@@ -33,10 +33,9 @@ BRIEFING_PROMOTE_FEISHU_CMD=${BRIEFING_PROMOTE_FEISHU_CMD:-"$BRIEFING_BIN promot
 PAGES_READY_TIMEOUT=${PAGES_READY_TIMEOUT:-300}
 PAGES_READY_INTERVAL=${PAGES_READY_INTERVAL:-5}
 
-# 周报时间锚点: systemd 在周日 14:00 UTC = 周日 22:00 北京时间触发.
-# date 当下就是周日, ISO week 对应当前周 (Mon-Sun 整周).
-TODAY=$(TZ=Asia/Shanghai date '+%Y-%m-%d')
-ISO_YEAR_WEEK=$(TZ=Asia/Shanghai date '+%G-W%V')   # e.g. 2026-W17
+# weekly runner passes the same anchor it used to generate the snapshots.
+TODAY=${1:-$(TZ=Asia/Shanghai date '+%Y-%m-%d')}
+ISO_YEAR_WEEK=$(TZ=Asia/Shanghai date -d "$TODAY" '+%G-W%V') || exit 1
 WEEK_LOWER=$(echo "$ISO_YEAR_WEEK" | tr '[:upper:]' '[:lower:]')   # 2026-w17
 WEEKLY_URL="https://ylzsdafei.github.io/ai-daily-site/blog/weekly/${WEEK_LOWER}/"
 

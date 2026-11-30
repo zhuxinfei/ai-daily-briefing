@@ -8,6 +8,11 @@ on:
 permissions:
   contents: write
 
+# Both jobs restore and replace the same automation-state branch.
+concurrency:
+  group: ai-briefing-state
+  cancel-in-progress: false
+
 jobs:
   briefing:
     runs-on: ubuntu-latest
@@ -17,13 +22,8 @@ jobs:
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       OPENAI_BASE_URL: ${{ vars.OPENAI_BASE_URL }}
       OPENAI_MODEL: ${{ vars.OPENAI_MODEL || 'gpt-5.4' }}
-      SLACK_TEST_WEBHOOK: ${{ secrets.SLACK_TEST_WEBHOOK || 'https://hooks.slack.com/services/disabled' }}
-      SLACK_PROD_WEBHOOK: ${{ secrets.SLACK_PROD_WEBHOOK || 'https://hooks.slack.com/services/disabled' }}
       AI_DAILY_SITE_PUSH_TOKEN: ${{ secrets.AI_DAILY_SITE_PUSH_TOKEN }}
       BRIEFING_REPORT_URL_BASE: ${{ vars.BRIEFING_REPORT_URL_BASE || 'https://zhuxinfei.github.io/ai-daily-site/{{YEAR}}/{{YEARMONTH}}/{{DATE}}/' }}
-      FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID || 'disabled' }}
-      FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET || 'disabled' }}
-      FEISHU_CHAT_ID: ${{ secrets.FEISHU_CHAT_ID || 'disabled' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -90,38 +90,47 @@ jobs:
       - name: Run pipeline
         env:
           HEXTRA_SITE_DIR: ${{ github.workspace }}/site
-          PUBLISH_TARGET: test
           BRIEFING_MODE: prod
           BRIEFING_SKIP_IF_REPORT_EXISTS: '1'
           BRIEFING_PERSIST_DEDUP: '1'
-          BRIEFING_GITHUB_TOKEN: ${{ github.token }}
         run: |
           RUN_DATE=$(TZ=Asia/Shanghai date +%F)
-          ./bin/briefing run --date "$RUN_DATE" --domain ai --target test
+          echo "RUN_DATE=$RUN_DATE" >> "$GITHUB_ENV"
+          ./bin/briefing run --date "$RUN_DATE" --domain ai --target site
 
       - name: Push
+        id: site_push
         working-directory: site
         run: |
+          REPORT="content/cn/${RUN_DATE:0:4}/${RUN_DATE:0:7}/${RUN_DATE}.md"
           git add -A
           if git diff --cached --quiet; then
             echo "No changes"
             exit 0
           fi
-          git commit -m "chore: daily briefing $(TZ=Asia/Shanghai date +%F)"
+          new_report=false
+          if [ -f "$REPORT" ] && ! git diff --cached --quiet -- "$REPORT"; then
+            new_report=true
+          fi
+          git commit -m "chore: daily briefing $RUN_DATE"
           git push origin HEAD:main
+          echo "published=$new_report" >> "$GITHUB_OUTPUT"
+          echo "site_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Notify Feishu
-        if: always()
+        if: steps.site_push.outputs.published == 'true'
         env:
-          FEISHU_WEBHOOK: https://open.feishu.cn/open-apis/bot/v2/hook/b69fabf6-5922-4460-9055-c73322301316
+          FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
+          GH_TOKEN: ${{ secrets.AI_DAILY_SITE_PUSH_TOKEN }}
+          SITE_SHA: ${{ steps.site_push.outputs.site_sha }}
         run: |
-          RD=$(TZ=Asia/Shanghai date +%F)
-          FILE="${{ github.workspace }}/site/content/cn/${RD:0:4}/${RD:0:7}/${RD}.md"
-          if [ -f "$FILE" ]; then
-            python3 scripts/feishu_notify.py "$FILE"
-          else
-            echo "No file to notify: $FILE"
+          if [ -z "$FEISHU_WEBHOOK" ]; then
+            echo "Feishu notification disabled: no webhook configured"
+            exit 0
           fi
+          bash scripts/wait_for_site_deploy.sh zhuxinfei/ai-daily-site "$SITE_SHA"
+          FILE="$GITHUB_WORKSPACE/site/content/cn/${RUN_DATE:0:4}/${RUN_DATE:0:7}/${RUN_DATE}.md"
+          python3 scripts/feishu_notify.py "$FILE"
 
       - name: Save state
         if: always()

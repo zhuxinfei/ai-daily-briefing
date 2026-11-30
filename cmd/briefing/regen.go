@@ -424,9 +424,6 @@ func regenCommand(ctx context.Context, cfg *config.Config, date time.Time, gf *g
 		}
 		stage("publish: slack prod OK")
 
-		// #5: 飞书推送 (跟 Slack prod 同条件, fail-soft, 对齐 run.go).
-		publishDailyToFeishu(ctx, insight, summary, render.FormatDateZH(issue), reportURL)
-
 		// #8: 标记 issue status=published, 使 post-run.sh 触发 git push.
 		if err := s.MarkIssuePublished(ctx, issue.ID); err != nil {
 			return fmt.Errorf("mark published: %w", err)

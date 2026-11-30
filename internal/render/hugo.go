@@ -120,13 +120,18 @@ func WriteHugoPost(
 	// --- scrub & relocate every remaining ![alt](url) ------------------
 	body = scrubAndRelocateImages(body, siteDir, dateStr)
 
-	// --- weekly report back-link ----------------------------------------
-	// 永远挂"本周周报"链接 (无论本周周报是否已生成). 周报未生成时点击
-	// 会被 ai-daily-site/layouts/partials/custom/footer.html 的全局 JS
-	// 拦截, 弹模态框提示, 不跳走. 周报生成后同链接自动 hit 真实周报页.
-	_, isoWeek := date.ISOWeek()
-	weeklyLink := weeklyBackLink(date)
-	body += fmt.Sprintf("\n\n---\n\n> 本周周报：[第%d周综合分析](%s)\n", isoWeek, weeklyLink)
+	if basePath := hugoBasePath(siteDir); basePath != "" {
+		body = imageRefRe.ReplaceAllStringFunc(body, func(image string) string {
+			return strings.Replace(image, "](/images/", "]("+basePath+"/images/", 1)
+		})
+	}
+
+	// Don't give readers a link to a week that hasn't been generated yet.
+	isoYear, isoWeek := date.ISOWeek()
+	weeklyPost := filepath.Join(siteDir, "content", "cn", "blog", "weekly", fmt.Sprintf("%d-W%02d.md", isoYear, isoWeek))
+	if info, err := os.Stat(weeklyPost); err == nil && info.Mode().IsRegular() && info.Size() > 0 {
+		body += fmt.Sprintf("\n\n---\n\n> 本周周报：[第%d周综合分析](%s)\n", isoWeek, weeklyBackLink(date))
+	}
 
 	// --- frontmatter ----------------------------------------------------
 	linkTitle := fmt.Sprintf("%02d-%02d AI资讯", int(date.Month()), date.Day())
@@ -443,13 +448,7 @@ func updateHomepage(siteDir string, latestDate time.Time) error {
 		return fmt.Errorf("read homepage: %w", err)
 	}
 
-	// Read basePath from hugo.yaml so links work on GitHub Pages subpaths.
-	basePath := ""
-	if hugoYAML, err := os.ReadFile(filepath.Join(siteDir, "hugo.yaml")); err == nil {
-		if m := regexp.MustCompile(`(?m)^baseURL:\s*https?://[^/]+(/.+?)/?$`).FindSubmatch(hugoYAML); len(m) > 1 {
-			basePath = string(m[1]) // e.g. "/ai-daily-site"
-		}
-	}
+	basePath := hugoBasePath(siteDir)
 
 	// --- discover daily .md files ---
 	contentDir := filepath.Join(siteDir, "content", "cn")
@@ -610,6 +609,15 @@ func truncateDescription(s string, maxRunes int) string {
 //
 // 历史教训: 上次 fallback 写成 `/blog/weekly/...`, env 配错就直接 break
 // 用户体验. 这里硬编码 site path 作为 last-resort 安全垫.
+func hugoBasePath(siteDir string) string {
+	if data, err := os.ReadFile(filepath.Join(siteDir, "hugo.yaml")); err == nil {
+		if m := regexp.MustCompile(`(?m)^baseURL:\s*https?://[^/]+(/.+?)/?$`).FindSubmatch(data); len(m) > 1 {
+			return string(m[1])
+		}
+	}
+	return ""
+}
+
 const weeklyBackLinkFallbackPathPrefix = "/ai-daily-site"
 
 // weeklyBackLink 算给定日期所属 ISO 周的周报回链 URL.

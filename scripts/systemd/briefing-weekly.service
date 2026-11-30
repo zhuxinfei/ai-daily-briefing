@@ -21,10 +21,8 @@ Environment=PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr
 # ExecStartPost 在 GitHub Pages 部署完成后用 promote-weekly +
 # promote-weekly-feishu 重放完成. 避免"推送发出时 Pages 还没好链接 404".
 Environment=BRIEFING_WEEKLY_NO_PUBLISH=1
-ExecStart=/root/briefing-v3/bin/briefing weekly --target test
-# push site → wait pages → promote-weekly + promote-weekly-feishu →
-# push state. 跟 briefing-post-run.sh (daily) 时序一致.
-ExecStartPost=/usr/local/bin/briefing-weekly-post-run.sh
+# The runner passes the same week anchor to generation and post-run promotion.
+ExecStart=/bin/bash /root/briefing-v3/scripts/systemd/briefing-weekly-run.sh
 StandardOutput=journal
 StandardError=journal
 # 30 min 超时, 周报 LLM 比日报快 (rank/compose 等都省了),

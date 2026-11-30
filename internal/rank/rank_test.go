@@ -9,11 +9,31 @@
 package rank
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"sort"
+	"sync/atomic"
 	"testing"
 
 	"briefing-v3/internal/store"
 )
+
+func TestRankStopsAfterPermanentAuthenticationFailure(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	ranker, err := New(Config{BaseURL: server.URL, APIKey: "fixture", Model: "fixture", BatchSize: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := []*store.RawItem{{ID: 1}, {ID: 2}}
+	if _, err := ranker.Rank(t.Context(), items, nil, nil); !isPermanentHTTPError(err) || requests.Load() != 1 {
+		t.Fatalf("wanted a single failed request, got %d with %v", requests.Load(), err)
+	}
+}
 
 func TestPriorityWeight(t *testing.T) {
 	tests := []struct {

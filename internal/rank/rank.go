@@ -266,6 +266,10 @@ func (r *llmRanker) Rank(
 	successCount := 0
 	var batchErrors []string
 	for start := 0; start < len(items); start += r.cfg.BatchSize {
+		if err := ctx.Err(); err != nil {
+			batchErrors = append(batchErrors, err.Error())
+			break
+		}
 		end := start + r.cfg.BatchSize
 		if end > len(items) {
 			end = len(items)
@@ -275,6 +279,9 @@ func (r *llmRanker) Rank(
 
 		verdicts, err := r.rankBatchWithRetry(ctx, batch)
 		if err != nil {
+			if isPermanentHTTPError(err) {
+				return nil, err
+			}
 			log.Printf("[WARN] rank: batch %d/%d failed: %v", batchNum, totalBatches, err)
 			batchErrors = append(batchErrors, fmt.Sprintf("batch %d: %v", batchNum, err))
 			continue
