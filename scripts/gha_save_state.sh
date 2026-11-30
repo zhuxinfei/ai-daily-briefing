@@ -54,6 +54,7 @@ copy_glob() {
 
 copy_path "data/briefing.db"
 copy_path "data/sent_urls.txt"
+copy_path "data/sent_github_repos.json"
 copy_path "data/sent_titles.txt"
 copy_path "data/images/cards"
 copy_path "daily"
@@ -71,6 +72,7 @@ It stores generated state needed for fully automated daily/weekly runs:
 
 - `data/briefing.db`
 - `data/sent_urls.txt`
+- `data/sent_github_repos.json`
 - `data/sent_titles.txt`
 - `data/slack-payload-*.json`
 - `data/slack-weekly-payload-*.json`

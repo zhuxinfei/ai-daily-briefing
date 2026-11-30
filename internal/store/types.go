@@ -2,7 +2,10 @@
 // Concrete SQLite implementation lives in internal/store/sqlite (or next to this file).
 package store
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // Domain represents a news domain (e.g. "ai", "web3", "biotech").
 // Day 1 only instantiates "ai".
@@ -60,6 +63,25 @@ type RawItem struct {
 	// (来自 ossinsight): 该 repo 名在非 ossinsight 源的 title+content 中被
 	// 提及的次数. 作为 rank prompt 的"圈内讨论热度"信号. In-memory only.
 	CrossMentionCount int
+}
+
+// RepoSignals are GitHub repository metrics carried in RawItem.MetadataJSON.
+type RepoSignals struct {
+	ID         int64  `json:"repository_id"`
+	Period     string `json:"trending_period"`
+	Rank       int    `json:"rank"`
+	StarsTotal int    `json:"stars_total"`
+	Stars      int    `json:"stars"`
+}
+
+func (it *RawItem) RepoSignals() RepoSignals {
+	var signals RepoSignals
+	if it != nil && it.MetadataJSON != "" {
+		if err := json.Unmarshal([]byte(it.MetadataJSON), &signals); err != nil {
+			return RepoSignals{}
+		}
+	}
+	return signals
 }
 
 // Issue represents a single daily briefing (one per domain per date).

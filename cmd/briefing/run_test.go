@@ -2,14 +2,138 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"regexp"
 	"slices"
 	"testing"
 	"time"
 
+	"briefing-v3/internal/config"
 	"briefing-v3/internal/gate"
 	"briefing-v3/internal/publish"
 	"briefing-v3/internal/store"
 )
+
+func TestPipelineOpenSourceDiscoveryRespectsHistoryWithoutRankedItems(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("HEXTRA_SITE_DIR", "")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	composePrompt := make(chan string, 1)
+	rankID := regexp.MustCompile(`\[id=(\d+)\] example/not-relevant`)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/trending" {
+			fmt.Fprint(w, `<article class="Box-row"><h2><a href="/example/not-relevant">repo</a></h2></article>`)
+			return
+		}
+		if r.URL.Path == "/search" {
+			pushed := time.Now().UTC().Format(time.RFC3339)
+			fmt.Fprintf(w, `{"items":[{"full_name":"example/published","stargazers_count":300000,"pushed_at":%q},{"full_name":"example/Repeated","stargazers_count":200000,"pushed_at":%q},{"full_name":"example/fresh","stargazers_count":100000,"pushed_at":%q}]}`, pushed, pushed, pushed)
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		if rankID.Match(body) {
+			fmt.Fprint(w, `{"choices":[{"message":{"content":"[]"}}]}`)
+			return
+		}
+		composePrompt <- string(body)
+		cancel() // Stop at compose; the test does not publish or call external services.
+	}))
+	defer server.Close()
+
+	if err := os.Mkdir("data", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.New("data/briefing.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpsertDomain(ctx, &store.Domain{ID: "ai"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpsertSource(ctx, &store.Source{
+		DomainID: "ai", Type: "github_trending", Name: "Trending", Enabled: true,
+		ConfigJSON: fmt.Sprintf(`{"url":%q,"category":"project"}`, server.URL+"/trending"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpsertSource(ctx, &store.Source{
+		DomainID: "ai", Type: "github_search", Name: "GitHub Search", Enabled: true,
+		ConfigJSON: fmt.Sprintf(`{"url":%q,"category":"project","topic":"ai-agents"}`, server.URL+"/search"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sentURLsPath, []byte("https://github.com/example/published\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sentTitlesPath, []byte("Repeated\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := &config.Config{
+		Window:   config.WindowConfig{LookbackHours: 24},
+		LLM:      config.LLMConfig{BaseURL: server.URL, APIKey: "test", Model: "test", MaxRetries: 1},
+		Sections: []config.SectionConfig{{ID: store.SectionOpenSource, Title: "Open Source", MinItems: 3}},
+	}
+	runErr := runPipeline(ctx, cfg, time.Now().UTC(), &globalFlags{domain: "ai", target: "test", dryRun: true})
+	select {
+	case prompt := <-composePrompt:
+		if got := regexp.MustCompile(`https://github\.com/example/[A-Za-z-]+`).FindAllString(prompt, -1); !slices.Equal(got, []string{"https://github.com/example/fresh"}) {
+			t.Errorf("compose got %v, want only the unpublished discovery", got)
+		}
+	default:
+		t.Fatalf("pipeline never reached compose: %v", runErr)
+	}
+}
+
+func TestOpenSourceWeeklyLeadsWithDailyAndDiscoverySlots(t *testing.T) {
+	weekly := &store.RawItem{ID: 1, URL: "https://github.com/example/weekly", MetadataJSON: `{"trending_period":"weekly","stars":300}`}
+	secondWeek := &store.RawItem{ID: 2, URL: "https://github.com/example/weekly2", MetadataJSON: `{"trending_period":"weekly","stars":200}`}
+	duplicate := &store.RawItem{ID: 3, URL: "https://github.com/Example/WEEKLY/", MetadataJSON: `{"trending_period":"daily","stars":1000}`}
+	daily := &store.RawItem{ID: 4, URL: "https://github.com/example/daily", MetadataJSON: `{"trending_period":"daily","stars":500}`}
+	secondDay := &store.RawItem{ID: 5, URL: "https://github.com/example/daily2", MetadataJSON: `{"trending_period":"daily","stars":400}`}
+	discovery := &store.RawItem{ID: 6, SourceID: 2, URL: "https://github.com/example/discovery", MetadataJSON: `{"stars_total":200000}`}
+	pool := []*store.RawItem{
+		{ID: 7, SourceID: 2, URL: duplicate.URL, MetadataJSON: `{"stars_total":300000}`},
+		{ID: 8, SourceID: 2, URL: "https://github.com/example/other", MetadataJSON: `{"stars_total":100000}`},
+		discovery,
+	}
+	ranked := []*store.RawItem{duplicate, daily, secondDay, weekly, secondWeek}
+	for _, tc := range []struct {
+		limit int
+		want  []*store.RawItem
+	}{
+		{1, []*store.RawItem{weekly}},
+		{2, []*store.RawItem{weekly, discovery}},
+		{3, []*store.RawItem{weekly, daily, discovery}},
+		{6, []*store.RawItem{weekly, secondWeek, daily, discovery}},
+	} {
+		sectioned := map[string][]*store.RawItem{store.SectionOpenSource: ranked}
+		selectOpenSource(sectioned, pool, tc.limit, map[int64]bool{2: true})
+		if got := sectioned[store.SectionOpenSource]; !slices.Equal(got, tc.want) {
+			t.Errorf("limit %d: got %v, want %v", tc.limit, got, tc.want)
+		}
+	}
+}
+
+func TestOpenSourceHistoryRecordsOnlyPublishedLinks(t *testing.T) {
+	item := &store.IssueItem{
+		Section:        store.SectionOpenSource,
+		BodyMD:         "[查看仓库](https://github.com/example/published)",
+		SourceURLsJSON: `["https://github.com/example/published","https://github.com/example/omitted"]`,
+	}
+	if got := collectIssueItemSourceURLs([]*store.IssueItem{item}); !slices.Equal(got, []string{"https://github.com/example/published"}) {
+		t.Errorf("recorded URLs = %v, want only the repo shown in the report", got)
+	}
+}
 
 // TestExtractDateFromURL 验证 T18: filter 多角度时效性 — URL 路径日期解析
 // 覆盖 4 种主流格式 (TechCrunch/Substack/Simon Willison/arxiv).

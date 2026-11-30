@@ -19,6 +19,17 @@ import (
 	"briefing-v3/internal/store"
 )
 
+func TestOpenSourceTrendingLabelsKeepPeriodsSeparate(t *testing.T) {
+	weekly := &store.RawItem{URL: "https://github.com/example/weekly", MetadataJSON: `{"trending_period":"weekly","stars":300}`}
+	daily := &store.RawItem{URL: "https://github.com/example/daily", MetadataJSON: `{"trending_period":"daily","stars":75}`}
+	md := "1. **Weekly**\n[仓库](" + weekly.URL + ")\n\n2. **Daily**\n[仓库](" + daily.URL + ")"
+	items := splitMarkdownIntoIssueItems(md, store.SectionOpenSource, 1, []*store.RawItem{weekly, daily})
+	if len(items) != 2 || !strings.Contains(items[0].BodyMD, "本周新增 **300** 星") || strings.Contains(items[0].BodyMD, "今日新增") ||
+		!strings.Contains(items[1].BodyMD, "今日新增 **75** 星") || strings.Contains(items[1].BodyMD, "本周新增") {
+		t.Fatalf("expected each repo to show only its own trend window: %+v", items)
+	}
+}
+
 // flakySummarizer succeeds or fails based on per-section call counters.
 // Typical use: set failureByCallCount[section] = N to make the Nth call fail.
 type flakySummarizer struct {

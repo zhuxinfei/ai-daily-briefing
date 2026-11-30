@@ -159,22 +159,11 @@ const rankSystemPrompt = `你是 AI 日报运营编辑。你的任务是对今�
 - Reddit/HN 讨论默认 6-7 分，除非评论数或 score 特别高
 - 重复话题只给最高分的那条高分，其他降级
 
-opensource/GitHub trending 专项 (v1.0.1 Phase 4.6):
-- 某些 item 后会附带热度信号, 如 "stars_total=41890 stars+=10051 trending#1 mentions=8". 四个维度:
-  * stars_total 是 GitHub 上该 repo 的总 star 数 (绝对热度, 最硬的信号)
-  * stars+= 是本周涨幅 (近期热度, 说明正在上升)
-  * trending# 是 ossinsight 排名 (越小越靠前)
-  * mentions= 是该 repo 在非 ossinsight 源 (科技媒体/博客/论坛) 被提及次数
-- **硬门槛 (v1.0.1 Phase 4.6)**: stars_total 是主导信号:
-  * stars_total < 1000 → 一律给 6 分以下 (不管 description 多亮眼), 不入 opensource top.
-    "业务价值"不能替代"实际热度" — 冷门小项目哪怕概念好, 在日报上也不合适
-  * stars_total 1000-5000 → 7-8 分, 看 stars+ / description / mentions 综合决定
-  * stars_total >= 5000 且 (stars+ >= 500 或 mentions >= 3) → 9-10 分必选
-    (已成名项目 + 近期仍在涨 或 圈内讨论)
-- 如果 stars_total 缺失 (GitHub API 拿不到), 退回用 stars+ 判断: stars+ < 500 一律降级
-- mentions 只是辅助信号, 不能单独抬高分数 (避免同名小项目借热度信号上位)
-- 目标: 已成名且近期活跃的项目入选 (Hermes / VibeVoice 类), 避免 Libretto
-  (309 stars_total, description 亮眼) 这种冷门项目占位
+opensource/GitHub Trending 专项:
+- 先判断是否与 AI 或其开发工具相关；无关项目不能仅凭星数入选。
+- stars_total 是总星数；stars+= 是 trending_period 指定窗口内的新增星数（daily 为当天，weekly 为一周）；trending# 是对应榜单的名次，越小越靠前。不要直接比较不同窗口的新增星数。
+- 高总星数体现影响力，新增星数体现近期热度。近期涨势强的新项目不因总星数低而直接淘汰。
+- mentions= 是其他来源的提及次数，只作辅助信号。缺失信号不等于 0，不要猜测。
 
 输出严格 JSON 数组 (无其他文字):
 [{"id": 原 id (int), "score": 0-10, "reason": "20 字内理由"}, ...]`
@@ -296,7 +285,7 @@ func (r *llmRanker) Rank(
 
 	log.Printf("[rank] %d/%d batches succeeded", successCount, totalBatches)
 
-	if len(allVerdicts) == 0 {
+	if successCount == 0 {
 		return nil, fmt.Errorf("rank: all %d batches failed: %s", totalBatches, strings.Join(batchErrors, "; "))
 	}
 
@@ -577,15 +566,12 @@ func formatRepoHotnessExtra(it *store.RawItem) string {
 		}
 		return ""
 	}
-	// 只对 ossinsight metadata 提取 stars/stars_total/rank (其他 adapter 的
-	// metadata 格式不同, 静默跳过).
-	var meta struct {
-		Stars      int `json:"stars"`       // period 内涨幅
-		StarsTotal int `json:"stars_total"` // 总 star 数 (v1.0.1 Phase 4.6)
-		Rank       int `json:"rank"`
-	}
-	_ = json.Unmarshal([]byte(it.MetadataJSON), &meta)
+	meta := it.RepoSignals()
 	parts := []string{}
+	switch meta.Period {
+	case "daily", "weekly", "monthly":
+		parts = append(parts, "trending_period="+meta.Period)
+	}
 	if meta.StarsTotal > 0 {
 		parts = append(parts, fmt.Sprintf("stars_total=%d", meta.StarsTotal))
 	}

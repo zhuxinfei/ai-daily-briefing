@@ -32,9 +32,9 @@ type githubTrendingConfig struct {
 // parser be tested against a captured page without a store.
 //
 // StarsTotal and StarsDelta are not decoration: run.go reads them back out of
-// metadata_json (repoMetadataSignals, formatRepoHotnessExtra) to rank the
-// section and to shortlist candidates for the opensource coverage rescue.
+// metadata_json for selection and presentation.
 type trendingEntry struct {
+	ID          int64
 	FullName    string
 	Description string
 	Language    string
@@ -76,8 +76,11 @@ func (s *githubTrendingSource) Name() string { return s.row.Name }
 
 func (s *githubTrendingSource) Fetch(ctx context.Context) ([]*store.RawItem, error) {
 	target := s.cfg.URL
-	if since := strings.TrimSpace(s.cfg.Since); since != "" {
-		target = withQueryParam(target, "since", since)
+	period := strings.TrimSpace(s.cfg.Since)
+	if period != "" {
+		target = withQueryParam(target, "since", period)
+	} else {
+		period = "daily"
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
@@ -119,11 +122,13 @@ func (s *githubTrendingSource) Fetch(ctx context.Context) ([]*store.RawItem, err
 			content = "语言: " + e.Language
 		}
 		metaJSON, _ := json.Marshal(map[string]any{
-			"language":    e.Language,
-			"stars":       e.StarsDelta, // period growth
-			"stars_total": e.StarsTotal, // lifetime stars
-			"forks":       e.Forks,
-			"rank":        i + 1,
+			"language":        e.Language,
+			"stars":           e.StarsDelta, // period growth
+			"stars_total":     e.StarsTotal, // lifetime stars
+			"forks":           e.Forks,
+			"rank":            i + 1,
+			"trending_period": period,
+			"repository_id":   e.ID,
 		})
 
 		items = append(items, &store.RawItem{
@@ -164,7 +169,15 @@ func parseTrendingHTML(body []byte) ([]trendingEntry, error) {
 		if full == "" {
 			return
 		}
+		click, _ := art.Find("h2 a[href][data-hydro-click]").First().Attr("data-hydro-click")
+		var event struct {
+			Payload struct {
+				ID int64 `json:"record_id"`
+			} `json:"payload"`
+		}
+		_ = json.Unmarshal([]byte(click), &event)
 		out = append(out, trendingEntry{
+			ID:          event.Payload.ID,
 			FullName:    full,
 			Description: strings.TrimSpace(art.Find("p.col-9").First().Text()),
 			Language:    strings.TrimSpace(art.Find(`span[itemprop="programmingLanguage"]`).First().Text()),

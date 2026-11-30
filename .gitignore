@@ -15,6 +15,7 @@
 /data/export/
 /data/images/
 /data/github_stars_cache.json
+/data/sent_github_repos.json
 /data/feishu-daily-card-*.json
 /data/feishu-weekly-card-*.json
 /logs/

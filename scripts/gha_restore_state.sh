@@ -54,6 +54,7 @@ restore_glob() {
 
 restore_path "data/briefing.db"
 restore_path "data/sent_urls.txt"
+restore_path "data/sent_github_repos.json"
 restore_path "data/sent_titles.txt"
 restore_path "data/images/cards"
 restore_path "daily"

@@ -23,6 +23,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -172,7 +173,6 @@ func runPipeline(ctx context.Context, cfg *config.Config, date time.Time, gf *gl
 	// --- 4. Filter by time window ---------------------------------------
 	cutoff := date.Add(-time.Duration(cfg.Window.LookbackHours) * time.Hour)
 	filtered := filterByWindow(rawItems, cutoff)
-	activeFiltered := filtered
 	stage(fmt.Sprintf("filter: %d → %d items within %dh", len(rawItems), len(filtered), cfg.Window.LookbackHours))
 
 	// If not enough in the strict window, relax to extended window.
@@ -208,9 +208,13 @@ func runPipeline(ctx context.Context, cfg *config.Config, date time.Time, gf *gl
 	} else if rerunExistingIssue != nil {
 		stage("dedup: same-date rerun detected, strict history dedup remains enabled")
 	}
-	if !skipCrossRunDedup && len(sentURLs) > 0 {
+	var sentRepos sentGitHubRepos
+	if !skipCrossRunDedup {
+		sentRepos = prepareSentGitHubRepos(ctx, sentURLs, rawItems)
+	}
+	if !skipCrossRunDedup && (len(sentURLs) > 0 || len(sentRepos) > 0) {
 		beforeDedup := len(filtered)
-		filtered = dedupRawItemsBySent(filtered, sentURLs)
+		filtered = dedupRawItemsBySent(filtered, sentURLs, sentRepos)
 		stage(fmt.Sprintf("dedup: %d → %d items (skipped %d already pushed in past runs)",
 			beforeDedup, len(filtered), beforeDedup-len(filtered)))
 	}
@@ -260,12 +264,16 @@ func runPipeline(ctx context.Context, cfg *config.Config, date time.Time, gf *gl
 	}
 	sourceCategories := make(map[int64]string, len(sourceRows))
 	sourcePriorities := make(map[int64]int, len(sourceRows)) // v1.0.1 Phase 4.1
+	discoverySources := make(map[int64]bool)
 	for _, sr := range sourceRows {
 		if sr == nil {
 			continue
 		}
 		sourceCategories[sr.ID] = sr.Category
 		sourcePriorities[sr.ID] = sr.Priority
+		if sr.Type == "github_search" && sr.Category == "project" {
+			discoverySources[sr.ID] = true
+		}
 	}
 
 	// 诊断日志 (2026-04-16 research=0 追踪): filter+dedup 后各 category 计数,
@@ -304,14 +312,25 @@ func runPipeline(ctx context.Context, cfg *config.Config, date time.Time, gf *gl
 	if err != nil {
 		return fmt.Errorf("rank new: %w", err)
 	}
-	ranked, err := ranker.Rank(ctx, filtered, sourceCategories, sourcePriorities)
+	forRanking := func(items []*store.RawItem) []*store.RawItem {
+		weeklyURLs := make(map[string]bool)
+		for _, it := range items {
+			if sourceCategories[it.SourceID] == "project" && it.RepoSignals().Period == "weekly" {
+				weeklyURLs[normalizeSentURL(it.URL)] = true
+				weeklyURLs[repoCandidateKey(it)] = true
+			}
+		}
+		return slices.DeleteFunc(slices.Clone(items), func(it *store.RawItem) bool {
+			return discoverySources[it.SourceID] ||
+				(sourceCategories[it.SourceID] == "project" && it.RepoSignals().Period == "daily" &&
+					(weeklyURLs[normalizeSentURL(it.URL)] || weeklyURLs[repoCandidateKey(it)]))
+		})
+	}
+	ranked, err := ranker.Rank(ctx, forRanking(filtered), sourceCategories, sourcePriorities)
 	if err != nil {
 		return fmt.Errorf("rank: %w", err)
 	}
 	stage(fmt.Sprintf("rank: %d → %d high-quality items", len(filtered), len(ranked)))
-	if len(ranked) == 0 {
-		return errors.New("rank: LLM returned zero items above quality threshold")
-	}
 
 	// Extract just the RawItem from each RankedItem, preserving rank order.
 	rankedRaws := make([]*store.RawItem, 0, len(ranked))
@@ -364,8 +383,8 @@ func runPipeline(ctx context.Context, cfg *config.Config, date time.Time, gf *gl
 			strings.Join(shortSections, ","), cfg.Window.ExtendedHours))
 		cutoff2 := date.Add(-time.Duration(cfg.Window.ExtendedHours) * time.Hour)
 		filtered2 := filterByWindow(rawItems, cutoff2)
-		if !skipCrossRunDedup && len(sentURLs) > 0 {
-			filtered2 = dedupRawItemsBySent(filtered2, sentURLs)
+		if !skipCrossRunDedup && (len(sentURLs) > 0 || len(sentRepos) > 0) {
+			filtered2 = dedupRawItemsBySent(filtered2, sentURLs, sentRepos)
 		}
 		if !skipCrossRunDedup && len(sentTitles) > 0 {
 			filtered2 = dedupRawItemsByTitle(filtered2, sentTitles)
@@ -378,7 +397,7 @@ func runPipeline(ctx context.Context, cfg *config.Config, date time.Time, gf *gl
 			_ = ingest.CalculateSignalStrength(filtered2)
 			// v1.0.1 Phase 4.6: extended path 也要算 cross_mentions.
 			ingest.CalculateCrossMentions(filtered2, sourceCategories)
-			if ranked2, rerr := ranker.Rank(ctx, filtered2, sourceCategories, sourcePriorities); rerr != nil {
+			if ranked2, rerr := ranker.Rank(ctx, forRanking(filtered2), sourceCategories, sourcePriorities); rerr != nil {
 				stage(fmt.Sprintf("extended rank: failed (%v) — keeping original classify result", rerr))
 			} else {
 				rankedRaws2 := make([]*store.RawItem, 0, len(ranked2))
@@ -393,7 +412,7 @@ func runPipeline(ctx context.Context, cfg *config.Config, date time.Time, gf *gl
 					// 整体替换, compose+insight 都用新数据
 					sectioned = sectioned2
 					rankedRaws = rankedRaws2
-					activeFiltered = filtered2
+					filtered = filtered2
 					stage("extended window: switched to extended result")
 					for secID, secItems := range sectioned {
 						stage(fmt.Sprintf("classify(ext): %s → %d items", secID, len(secItems)))
@@ -439,13 +458,13 @@ func runPipeline(ctx context.Context, cfg *config.Config, date time.Time, gf *gl
 		}
 	}
 	if minProduct > 0 {
-		if moved := normalizeProductCoverage(sectioned, activeFiltered, minProduct, sourceCategories, sourcePriorities); moved > 0 {
+		if moved := normalizeProductCoverage(sectioned, filtered, minProduct, sourceCategories, sourcePriorities); moved > 0 {
 			stage(fmt.Sprintf("classify normalize: corrected %d product mis-buckets / backfills", moved))
 			for secID, secItems := range sectioned {
 				stage(fmt.Sprintf("classify(final): %s → %d items", secID, len(secItems)))
 			}
 		}
-		if moved := backfillProductCoverageFromPool(sectioned, activeFiltered, minProduct, sourceCategories, sourcePriorities); moved > 0 {
+		if moved := backfillProductCoverageFromPool(sectioned, filtered, minProduct, sourceCategories, sourcePriorities); moved > 0 {
 			stage(fmt.Sprintf("classify rescue: backfilled %d product-like candidates from current window", moved))
 			for secID, secItems := range sectioned {
 				stage(fmt.Sprintf("classify(final): %s → %d items", secID, len(secItems)))
@@ -459,25 +478,16 @@ func runPipeline(ctx context.Context, cfg *config.Config, date time.Time, gf *gl
 		}
 	}
 
-	// --- 6e. Open source coverage rescue --------------------------------
-	// ossinsight can return plenty of GitHub trending repos while the LLM
-	// ranker still drops all project items because the prompt is intentionally
-	// strict about stars_total / stars+. Do not publish an empty "开源TOP项目"
-	// heading when project candidates exist in the current window.
-	minOpenSource := 0
+	// --- 6e. Open source selection --------------------------------------
 	for _, sec := range cfg.Sections {
 		if sec.ID == store.SectionOpenSource {
-			minOpenSource = sec.MinItems
+			selectOpenSource(sectioned, filtered, sec.MaxItems, discoverySources)
+			stage(fmt.Sprintf("opensource: selected %d fresh GitHub candidates", len(sectioned[sec.ID])))
 			break
 		}
 	}
-	if minOpenSource > 0 {
-		if moved := backfillOpenSourceCoverageFromPool(sectioned, activeFiltered, minOpenSource, sourceCategories, sourcePriorities); moved > 0 {
-			stage(fmt.Sprintf("classify rescue: backfilled %d GitHub trending candidates into opensource", moved))
-			for secID, secItems := range sectioned {
-				stage(fmt.Sprintf("classify(final): %s → %d items", secID, len(secItems)))
-			}
-		}
+	if len(rankedRaws) == 0 && len(sectioned[store.SectionOpenSource]) == 0 {
+		return errors.New("rank: no high-quality items or unpublished GitHub discoveries")
 	}
 
 	// --- 6f. Persist FINAL classify result ------------------------------
@@ -558,6 +568,12 @@ func runPipeline(ctx context.Context, cfg *config.Config, date time.Time, gf *gl
 			"failed sections: "+strings.Join(composeFailedSections, ","))
 	} else {
 		recordStage(store.StageCompose, store.StageStatusSucceeded, "")
+	}
+	if before := len(issueItems); len(sectioned[store.SectionOpenSource]) > 0 {
+		issueItems = keepSelectedOpenSourceDrafts(issueItems, sectioned[store.SectionOpenSource])
+		if dropped := before - len(issueItems); dropped > 0 {
+			stage(fmt.Sprintf("compose: discarded %d repeated or unsupported open-source drafts", dropped))
+		}
 	}
 	stage(fmt.Sprintf("compose: produced %d issue items", len(issueItems)))
 
@@ -1144,6 +1160,7 @@ func runPipeline(ctx context.Context, cfg *config.Config, date time.Time, gf *gl
 	if shouldPersistDedup {
 		if newSent := collectIssueItemSourceURLs(issueItems); len(newSent) > 0 {
 			appendSentURLs(newSent)
+			recordSentGitHubRepos(sentRepos, newSent, sectioned[store.SectionOpenSource])
 			stage(fmt.Sprintf("dedup: persisted %d new URLs to sent set", len(newSent)))
 		}
 	} else if skipCrossRunDedup {
@@ -1875,10 +1892,11 @@ func loadSentURLs() map[string]bool {
 	return set
 }
 
+var publishedURLRE = regexp.MustCompile(`https?://[^)\s<>"']+`)
+
 func loadPublishedSiteURLs(siteDir string) map[string]bool {
 	set := map[string]bool{}
 	contentDir := filepath.Join(siteDir, "content", "cn")
-	linkRe := regexp.MustCompile(`https?://[^)\s<>"']+`)
 	_ = filepath.Walk(contentDir, func(path string, info os.FileInfo, err error) error {
 		if err != nil || info == nil || info.IsDir() {
 			return nil
@@ -1890,7 +1908,7 @@ func loadPublishedSiteURLs(siteDir string) map[string]bool {
 		if err != nil {
 			return nil
 		}
-		for _, m := range linkRe.FindAllString(string(data), -1) {
+		for _, m := range publishedURLRE.FindAllString(string(data), -1) {
 			if u := normalizeSentURL(m); u != "" {
 				set[u] = true
 			}
@@ -1930,19 +1948,34 @@ func appendSentURLs(urls []string) {
 
 // dedupRawItemsBySent 返回 raw items 的子集, 排除 URL 已经在 sent set
 // 中的条目. 如果 sent 为空 (首次运行) 直接返回原 slice.
-func dedupRawItemsBySent(items []*store.RawItem, sent map[string]bool) []*store.RawItem {
-	if len(sent) == 0 {
+func dedupRawItemsBySent(items []*store.RawItem, sent map[string]bool, repos sentGitHubRepos) []*store.RawItem {
+	if len(sent) == 0 && len(repos) == 0 {
 		return items
+	}
+	ids := make(map[int64]bool)
+	for _, published := range repos {
+		for _, id := range published {
+			ids[id] = true
+		}
 	}
 	out := make([]*store.RawItem, 0, len(items))
 	for _, it := range items {
 		if it == nil {
 			continue
 		}
-		if sent[normalizeSentURL(it.URL)] {
-			continue
+		if slug, id := githubRepoSlug(it.URL), it.RepoSignals().ID; slug != "" && id > 0 {
+			if ids[id] {
+				continue
+			}
+			if len(repos[slug]) > 0 {
+				// The old URL is now owned by a different, unpublished repository.
+				out = append(out, it)
+				continue
+			}
 		}
-		out = append(out, it)
+		if !sent[normalizeSentURL(it.URL)] {
+			out = append(out, it)
+		}
 	}
 	return out
 }
@@ -2088,6 +2121,10 @@ func dedupRawItemsByTitle(items []*store.RawItem, sentTitles map[string]bool) []
 		if it == nil {
 			continue
 		}
+		if githubRepoSlug(it.URL) != "" && it.RepoSignals().ID > 0 {
+			out = append(out, it)
+			continue // Repository identity, not fuzzy title similarity, is authoritative.
+		}
 		itemKWs := extractTitleKeywords(it.Title)
 		if len(itemKWs) == 0 {
 			out = append(out, it)
@@ -2113,7 +2150,15 @@ func dedupRawItemsByTitle(items []*store.RawItem, sentTitles map[string]bool) []
 func collectIssueItemSourceURLs(items []*store.IssueItem) []string {
 	var urls []string
 	for _, it := range items {
-		if it == nil || strings.TrimSpace(it.SourceURLsJSON) == "" {
+		// 开源摘要可能省略候选仓库；只有正文实际引用的项目才算已发布。
+		if it == nil {
+			continue
+		}
+		if it.Section == store.SectionOpenSource {
+			urls = append(urls, publishedURLRE.FindAllString(it.BodyMD, -1)...)
+			continue
+		}
+		if strings.TrimSpace(it.SourceURLsJSON) == "" {
 			continue
 		}
 		var us []string
@@ -2443,109 +2488,69 @@ func backfillProductCoverageFromPool(
 	return moved
 }
 
-func backfillOpenSourceCoverageFromPool(
-	sectioned map[string][]*store.RawItem,
-	pool []*store.RawItem,
-	minOpenSource int,
-	sourceCategories map[int64]string,
-	sourcePriorities map[int64]int,
-) int {
-	if minOpenSource <= 0 {
-		return 0
-	}
-	current := len(sectioned[store.SectionOpenSource])
-	if current >= minOpenSource {
-		return 0
-	}
-	selected := map[int64]bool{}
-	for _, secItems := range sectioned {
-		for _, it := range secItems {
-			if it != nil && it.ID != 0 {
-				selected[it.ID] = true
+func selectOpenSource(sectioned map[string][]*store.RawItem, pool []*store.RawItem, limit int, discoverySources map[int64]bool) {
+	seen := map[string]bool{}
+	seenRepo := map[string]bool{}
+	for sec, items := range sectioned {
+		if sec == store.SectionOpenSource {
+			continue
+		}
+		for _, it := range items {
+			if it != nil {
+				seen[normalizeSentURL(it.URL)] = true
+				seenRepo[repoCandidateKey(it)] = true
 			}
 		}
 	}
-	type candidate struct {
-		item       *store.RawItem
-		priority   int
-		rank       int
-		starsTotal int
-		starsDelta int
+	var weekly, daily []*store.RawItem
+	for _, week := range []bool{true, false} {
+		for _, it := range sectioned[store.SectionOpenSource] {
+			if it == nil || it.URL == "" || (it.RepoSignals().Period == "weekly") != week {
+				continue
+			}
+			key := normalizeSentURL(it.URL)
+			if seen[key] || seenRepo[repoCandidateKey(it)] {
+				continue
+			}
+			seen[key] = true
+			seenRepo[repoCandidateKey(it)] = true
+			if week {
+				weekly = append(weekly, it)
+			} else {
+				daily = append(daily, it)
+			}
+		}
 	}
-	var candidates []candidate
+	var discovery *store.RawItem
+	var discoveryStars int
 	for _, it := range pool {
-		if it == nil || it.ID == 0 || selected[it.ID] {
+		if it == nil || it.URL == "" || !discoverySources[it.SourceID] || seen[normalizeSentURL(it.URL)] || seenRepo[repoCandidateKey(it)] {
 			continue
 		}
-		cat := ""
-		if sourceCategories != nil {
-			cat = strings.ToLower(strings.TrimSpace(sourceCategories[it.SourceID]))
+		stars := it.RepoSignals().StarsTotal
+		if stars > discoveryStars || (discovery != nil && stars == discoveryStars && it.URL < discovery.URL) {
+			discovery, discoveryStars = it, stars
 		}
-		if cat != "project" {
-			continue
-		}
-		priority := 5
-		if sourcePriorities != nil {
-			if p, ok := sourcePriorities[it.SourceID]; ok {
-				priority = p
-			}
-		}
-		rank, starsTotal, starsDelta := repoMetadataSignals(it)
-		candidates = append(candidates, candidate{
-			item:       it,
-			priority:   priority,
-			rank:       rank,
-			starsTotal: starsTotal,
-			starsDelta: starsDelta,
-		})
 	}
-	sort.SliceStable(candidates, func(i, j int) bool {
-		// ossinsight rank is the primary signal; lower is better.
-		if candidates[i].rank != candidates[j].rank {
-			if candidates[i].rank == 0 {
-				return false
-			}
-			if candidates[j].rank == 0 {
-				return true
-			}
-			return candidates[i].rank < candidates[j].rank
-		}
-		if candidates[i].starsTotal != candidates[j].starsTotal {
-			return candidates[i].starsTotal > candidates[j].starsTotal
-		}
-		if candidates[i].starsDelta != candidates[j].starsDelta {
-			return candidates[i].starsDelta > candidates[j].starsDelta
-		}
-		if candidates[i].priority != candidates[j].priority {
-			return candidates[i].priority > candidates[j].priority
-		}
-		return candidates[i].item.ID < candidates[j].item.ID
-	})
-	needed := minOpenSource - current
-	moved := 0
-	for _, c := range candidates {
-		if needed <= 0 {
-			break
-		}
-		sectioned[store.SectionOpenSource] = append(sectioned[store.SectionOpenSource], c.item)
-		selected[c.item.ID] = true
-		needed--
-		moved++
+	if limit <= 0 {
+		limit = len(weekly) + len(daily) + 1
 	}
-	return moved
-}
-
-func repoMetadataSignals(it *store.RawItem) (rank int, starsTotal int, starsDelta int) {
-	if it == nil || strings.TrimSpace(it.MetadataJSON) == "" {
-		return 0, 0, 0
+	if limit == 1 && len(weekly)+len(daily) > 0 {
+		discovery = nil
 	}
-	var meta struct {
-		Rank       int `json:"rank"`
-		StarsTotal int `json:"stars_total"`
-		Stars      int `json:"stars"`
+	if discovery != nil {
+		limit--
 	}
-	_ = json.Unmarshal([]byte(it.MetadataJSON), &meta)
-	return meta.Rank, meta.StarsTotal, meta.Stars
+	// Reserve one daily slot when both lists have eligible projects and room.
+	dailyLimit := min(len(daily), limit)
+	if len(weekly) > 0 {
+		dailyLimit = min(dailyLimit, 1, limit-1)
+	}
+	kept := append(weekly[:min(len(weekly), limit-dailyLimit)], daily[:dailyLimit]...)
+	if discovery != nil {
+		kept = append(kept, discovery)
+	}
+	sectioned[store.SectionOpenSource] = kept
 }
 
 func productBackfillWeight(it *store.RawItem) int {

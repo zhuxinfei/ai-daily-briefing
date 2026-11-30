@@ -541,6 +541,32 @@ func promoteCommand(ctx context.Context, cfg *config.Config, date time.Time, gf 
 		} else {
 			if urls := collectIssueItemSourceURLs(items); len(urls) > 0 {
 				appendSentURLs(urls)
+				var openSource []*store.IssueItem
+				rawIDs := map[int64]bool{}
+				for _, it := range items {
+					if it != nil && it.Section == store.SectionOpenSource {
+						openSource = append(openSource, it)
+						var ids []int64
+						if json.Unmarshal([]byte(it.RawItemIDsJSON), &ids) == nil {
+							for _, id := range ids {
+								rawIDs[id] = true
+							}
+						}
+					}
+				}
+				if repoURLs := collectIssueItemSourceURLs(openSource); len(repoURLs) > 0 {
+					if raws, err := s.ListRecentRawItems(ctx, issue.DomainID, date.Add(-48*time.Hour)); err != nil {
+						fmt.Printf("[WARN] promote: load raw items for repository history: %v\n", err)
+					} else {
+						matched := raws[:0]
+						for _, raw := range raws {
+							if raw != nil && rawIDs[raw.ID] {
+								matched = append(matched, raw)
+							}
+						}
+						recordSentGitHubRepos(loadSentGitHubRepos(), repoURLs, matched)
+					}
+				}
 				fmt.Printf("[%s] promote: persisted %d URLs to sent set\n",
 					time.Now().Format("15:04:05"), len(urls))
 			}

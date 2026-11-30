@@ -357,6 +357,28 @@ func splitMarkdownIntoIssueItems(md string, sectionID string, issueID int64, raw
 	urlsJSON, _ := json.Marshal(srcURLs)
 	idsJSON, _ := json.Marshal(srcIDs)
 
+	withTrendingCounts := func(body string) string {
+		if sectionID != store.SectionOpenSource {
+			return body
+		}
+		for _, it := range rawItems {
+			if it == nil || it.URL == "" || !strings.Contains(body, "]("+it.URL+")") {
+				continue
+			}
+			meta := it.RepoSignals()
+			if meta.Stars <= 0 {
+				continue
+			}
+			switch meta.Period {
+			case "weekly":
+				body += fmt.Sprintf("\n\nGitHub 周榜：本周新增 **%d** 星。", meta.Stars)
+			case "daily":
+				body += fmt.Sprintf("\n\nGitHub 日榜：今日新增 **%d** 星。", meta.Stars)
+			}
+		}
+		return body
+	}
+
 	// Find all "N. " offsets. If none, treat the whole blob as a single
 	// anonymous entry (this is the degraded case where the LLM returned
 	// prose instead of a list).
@@ -368,7 +390,7 @@ func splitMarkdownIntoIssueItems(md string, sectionID string, issueID int64, raw
 				Section:        sectionID,
 				Seq:            1,
 				Title:          extractTitle(md),
-				BodyMD:         md,
+				BodyMD:         withTrendingCounts(md),
 				SourceURLsJSON: string(urlsJSON),
 				RawItemIDsJSON: string(idsJSON),
 			},
@@ -394,7 +416,7 @@ func splitMarkdownIntoIssueItems(md string, sectionID string, issueID int64, raw
 			Section:        sectionID,
 			Seq:            i + 1,
 			Title:          title,
-			BodyMD:         chunk,
+			BodyMD:         withTrendingCounts(chunk),
 			SourceURLsJSON: string(urlsJSON),
 			RawItemIDsJSON: string(idsJSON),
 		})

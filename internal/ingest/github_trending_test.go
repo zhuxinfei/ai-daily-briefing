@@ -82,8 +82,12 @@ func TestGitHubTrendingSource_ParsesTrendingHTML(t *testing.T) {
 		{"cloudflare/security-audit-skill", "https://github.com/cloudflare/security-audit-skill", "cloudflare", 2, 7209, 927, 421, "JavaScript"},
 		{"JustVugg/colibri", "https://github.com/JustVugg/colibri", "JustVugg", 3, 35029, 1546, 3679, "C"},
 	}
+	ids := []int64{1241960226, 1273427276, 1286080397}
 	for i, w := range want {
 		got := items[i]
+		if id := got.RepoSignals().ID; id != ids[i] {
+			t.Errorf("[%d] repository ID = %d, want %d", i, id, ids[i])
+		}
 		if got.Title != w.title {
 			t.Errorf("[%d] Title = %q, want %q", i, got.Title, w.title)
 		}
@@ -163,8 +167,16 @@ func TestGitHubTrendingSource_SinceQuery(t *testing.T) {
 				cfg += `,"since":"` + tc.since + `"`
 			}
 			cfg += `}`
-			if _, err := newTrendingTestSource(t, cfg).Fetch(context.Background()); err != nil {
+			items, err := newTrendingTestSource(t, cfg).Fetch(context.Background())
+			if err != nil {
 				t.Fatalf("Fetch: %v", err)
+			}
+			period := tc.since
+			if period == "" {
+				period = "daily"
+			}
+			if len(items) == 0 || items[0].RepoSignals().Period != period {
+				t.Fatalf("expected trend metadata for %s", period)
 			}
 			if gotURI != tc.wantTarget {
 				t.Errorf("request URI = %q, want %q", gotURI, tc.wantTarget)
