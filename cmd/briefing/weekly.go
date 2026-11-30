@@ -27,7 +27,8 @@ func weeklyCommand(ctx context.Context, cfg *config.Config, date time.Time, gf *
 		fmt.Printf("[%s] %s\n", time.Now().Format("15:04:05"), msg)
 	}
 
-	// --- resolve ISO week boundaries ---
+	// Scheduled runs may start after midnight in the report's time zone.
+	date = weeklyAnchorDate(date, os.Getenv("GITHUB_EVENT_NAME"))
 	isoYear, isoWeek := date.ISOWeek()
 	startDate := isoWeekStart(isoYear, isoWeek)
 	endDate := startDate.AddDate(0, 0, 6) // Sunday
@@ -192,12 +193,11 @@ func weeklyCommand(ctx context.Context, cfg *config.Config, date time.Time, gf *
 	// --- write Hugo post ---
 	hextraDir := os.Getenv("HEXTRA_SITE_DIR")
 	if hextraDir != "" {
-		hugoPath, hugoErr := render.WriteWeeklyPost(hextraDir, weekly, dailyIssues)
-		if hugoErr != nil {
-			fmt.Printf("[WARN] weekly hugo write failed: %v (continuing)\n", hugoErr)
-		} else {
-			stage(fmt.Sprintf("weekly hugo: wrote %s", hugoPath))
+		hugoPath, err := render.WriteWeeklyPost(hextraDir, weekly, dailyIssues)
+		if err != nil {
+			return fmt.Errorf("write weekly site post: %w", err)
 		}
+		stage(fmt.Sprintf("weekly hugo: wrote %s", hugoPath))
 
 		// Hugo build if HUGO_BIN is set.
 		if hugoBin := os.Getenv("HUGO_BIN"); hugoBin != "" {
@@ -280,6 +280,13 @@ func weeklyCommand(ctx context.Context, cfg *config.Config, date time.Time, gf *
 
 	stage("weekly: done")
 	return nil
+}
+
+func weeklyAnchorDate(date time.Time, event string) time.Time {
+	if event == "schedule" {
+		return date.AddDate(0, 0, -int(date.Weekday()))
+	}
+	return date
 }
 
 // isoWeekStart returns the Monday of the given ISO year/week.
