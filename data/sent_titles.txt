@@ -3046,3 +3046,23 @@ Google 推出 MedGemma 2（医疗人工智能模型），推动医疗能力靠�
 browser-use（为智能助手提供隐身浏览器支持的开源项目）公布反机器人屏障测试成绩
 Earshot（在设备本地完成语音转文字的工具）主打“语音不离开设备”
 Anthropic 更新使用政策，涉及密码分析相关的网络安全防护
+Anthropic 推出 Explore（分享 Claude 创作内容的功能），用户可认领 username（用户名）
+Google 将竞品模型引入 Gemini business agent（面向业务工作的 AI 助手），并推出 Minis（可协作的 AI 小助手）
+Nano Banana（Gemini 的 AI 图像编辑功能）三款 AI（人工智能）编辑工具，能否取代 Photoshop（专业图像处理软件）？
+AI 使用多少水和电？OpenAI 发布 ChatGPT 与 Codex 查询的资源消耗研究
+MiniMax Code（面向编程 Agent 效率的研究）重新审视“工具层”价值
+OpenAI 与 Anthropic 被报道发现 AI 加密漏洞
+RobotDLSS（用参考图改善机器人仿真画面的研究）缩小虚拟与现实差距
+ReCAST（通过连续重采样进行长流程多轮图片编辑）提升修改稳定性
+在 Datasette（数据分析与应用搭建工具）里运行本地大语言模型
+RoboEscape（实体密室逃脱机器人评测）用真实任务诊断机器人失败原因
+用 Comparison Operator（比较算子，用于判断两个信息关系的计算单元）替代 QKV 注意力
+ChatGPT 再次成为美国苹果 iPhone（苹果手机）免费应用下载榜第一
+英伟达披露多项业务风险，出口合规与中国市场成为焦点
+Valkai（AI 药物研发初创公司）获融资，估值升至 15 亿美元
+至少 17 个美国州的失业救济系统遭遇 AI 攻击
+摩根大通（JPMorgan）正在打造自有基础模型
+OpenAI 与 Moonshot（专注预防暴力风险的合作机构）提前介入 ChatGPT 相关风险
+Claude 的 Explore 页面（帮助查找内容的浏览页面）将集中展示同事创建的 Artifacts（可分享的 AI 生成成果）
+rasbt/LLMs-from-scratch（从零构建大语言模型的开源教程）
+引用 Claude 第四代模型的“思考过程”
