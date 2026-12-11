@@ -119,7 +119,7 @@ card = {
 }
 
 try:
-    wait_for_report(detail_url, title, content)
+    wait_for_report(detail_url, title, content, cover_path=f"/images/cards/{FILE.stem}/header.png")
 except ReportNotReady as err:
     sys.exit(f"Site not ready; Feishu notification not sent: {err}")
 
