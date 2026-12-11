@@ -117,14 +117,8 @@ func WriteHugoPost(
 		}
 	}
 
-	// --- scrub & relocate every remaining ![alt](url) ------------------
+	// Hextra adds the site's base path when rendering /images/ references.
 	body = scrubAndRelocateImages(body, siteDir, dateStr)
-
-	if basePath := hugoBasePath(siteDir); basePath != "" {
-		body = imageRefRe.ReplaceAllStringFunc(body, func(image string) string {
-			return strings.Replace(image, "](/images/", "]("+basePath+"/images/", 1)
-		})
-	}
 
 	// Don't give readers a link to a week that hasn't been generated yet.
 	isoYear, isoWeek := date.ISOWeek()

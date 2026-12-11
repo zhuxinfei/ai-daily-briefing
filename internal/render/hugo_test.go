@@ -42,6 +42,39 @@ func TestDailyPostLinksOnlyToAvailableWeeklyReport(t *testing.T) {
 	}
 }
 
+func TestDailyCoverLeavesBasePathToHugo(t *testing.T) {
+	workDir, site := t.TempDir(), t.TempDir()
+	t.Chdir(workDir)
+	if err := os.WriteFile(filepath.Join(site, "hugo.yaml"), []byte("baseURL: https://example.com/ai-daily-site/\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const cover = "images/cards/2026-12-10/header.png"
+	source := filepath.Join(workDir, "data", cover)
+	if err := os.MkdirAll(filepath.Dir(source), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(source, []byte("cover fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	issue := &store.Issue{IssueDate: time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)}
+	path, err := WriteHugoPost(site, issue, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	post, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "](/" + cover + ")"; !strings.Contains(string(post), want) {
+		t.Errorf("cover link must use %q so Hextra adds the base path only once", want)
+	}
+	copied, err := os.ReadFile(filepath.Join(site, "static", cover))
+	if err != nil || string(copied) != "cover fixture" {
+		t.Errorf("copied cover = %q, error = %v", copied, err)
+	}
+}
+
 func TestWeeklyBackLink_FullURLFromEnv(t *testing.T) {
 	t.Setenv("BRIEFING_REPORT_URL_BASE",
 		"https://example.com/site/{{YEAR}}/{{YEARMONTH}}/{{DATE}}/")
