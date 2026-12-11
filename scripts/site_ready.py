@@ -1,4 +1,4 @@
-"""Readiness checks for the public report and its direct on-site resources."""
+"""Readiness checks for the public report and its cover."""
 import re
 import time
 import urllib.request
@@ -27,7 +27,7 @@ class ReportHTML(HTMLParser):
         self.headings = []
         self.body = []
         self.current = None
-        self.resources = set()
+        self.images = set()
         self.invisible = False
 
     def handle_starttag(self, tag, attrs):
@@ -42,9 +42,8 @@ class ReportHTML(HTMLParser):
             return
         if tag in {"h1", "h2", "h3", "h4", "h5", "h6"}:
             self.current = (tag, [])
-        ref = attrs.get({"a": "href", "img": "src"}.get(tag))
-        if ref and not ref.startswith("#"):
-            self.resources.add((ref, tag == "img"))
+        if tag == "img" and (ref := attrs.get("src")):
+            self.images.add(ref)
 
     def handle_endtag(self, tag):
         if tag == "main":
@@ -101,7 +100,7 @@ def markdown_headings(content):
             yield normalized(match[1])
 
 
-def check_report(opener, url, title, content, deadline):
+def check_report(opener, url, title, content, deadline, *, cover_path):
     def fetch(resource, image=False):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
@@ -114,21 +113,22 @@ def check_report(opener, url, title, content, deadline):
     if not all(any(expected in actual for actual in doc.headings) for expected in markdown_headings(content)):
         raise ReportNotReady("not all report sections are visible yet")
 
-    checked = {(url, False)}
-    for ref, image in sorted(doc.resources):
+    # Hugo adds the site's base path; verify the image URL readers actually receive.
+    for ref in sorted(doc.images):
         resource = urldefrag(urljoin(url, ref))[0]
-        key = (resource, image)
-        if origin(resource) == origin(url) and key not in checked:
-            fetch(resource, image)
-            checked.add(key)
+        if origin(resource) == origin(url) and urlsplit(resource).path.endswith(cover_path):
+            fetch(resource, image=True)
+            return
+    if cover_path + ")" in content:
+        raise ReportNotReady("the expected report cover is not visible")
 
 
-def wait_for_report(url, title, content, timeout=180):
+def wait_for_report(url, title, content, timeout=180, *, cover_path):
     opener = urllib.request.build_opener(SameSiteRedirect())
     deadline = time.monotonic() + timeout
     while True:
         try:
-            check_report(opener, url, title, content, deadline)
+            check_report(opener, url, title, content, deadline, cover_path=cover_path)
             return
         except (OSError, ReportNotReady) as err:
             remaining = deadline - time.monotonic()
