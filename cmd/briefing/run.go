@@ -1665,26 +1665,9 @@ func buildFallbackHeaderCard(items []*store.IssueItem, summary string, issueNumb
 	if len(lines) > 0 {
 		mainHeadline = lines[0]
 	}
-	// 按第一个逗号/句号截断, main_headline 是完整短句; 50 字硬限保险.
-	for _, sep := range []string{"，", "。", "；", ",", ".", ";"} {
-		if idx := strings.Index(mainHeadline, sep); idx > 0 {
-			mainHeadline = mainHeadline[:idx]
-			break
-		}
-	}
-	mainHeadline = truncRunes(strings.TrimSpace(mainHeadline), 50)
-
-	// L2/L3 次头条: 每行按第一个逗号/句号切是完整短句; 60 字硬限保险.
 	var subLines []string
 	for i := 1; i < len(lines) && len(subLines) < 3; i++ {
-		line := lines[i]
-		for _, sep := range []string{"，", "。", "；", ",", ".", ";"} {
-			if idx := strings.Index(line, sep); idx > 0 {
-				line = line[:idx]
-				break
-			}
-		}
-		subLines = append(subLines, truncRunes(strings.TrimSpace(line), 60))
+		subLines = append(subLines, lines[i])
 	}
 	subHeadline := strings.Join(subLines, "\n")
 	if subHeadline == "" {
@@ -1767,10 +1750,11 @@ func buildFallbackHeaderCard(items []*store.IssueItem, summary string, issueNumb
 	// title heading 跟 IssueItem.Title 完全一致 (LLM 同时输出). 我们用
 	// string Index 找到 title 在 body 里的位置, trim 掉 title 之前+包括
 	// title 的部分, 剩下的就是真正的描述段.
+	cleanTitle := func(title string) string {
+		return strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(title), "*"))
+	}
 	cleanTitleWithBody := func(title, body string) string {
-		t := strings.TrimSpace(title)
-		t = strings.TrimLeft(t, "*")
-		t = strings.TrimSpace(t)
+		t := cleanTitle(title)
 		// 取大点的 body excerpt (200 字), 后面 trim title 后再缩到 80 字
 		bodyExcerpt := buildPromptExcerpt(body, 200)
 		if idx := strings.Index(bodyExcerpt, t); idx >= 0 {
@@ -1783,16 +1767,10 @@ func buildFallbackHeaderCard(items []*store.IssueItem, summary string, issueNumb
 		if len(runes) > 80 {
 			bodyExcerpt = string(runes[:80])
 		}
-		if bodyExcerpt != "" {
-			t = t + " · " + bodyExcerpt
+		if bodyExcerpt != "" && len([]rune(t)) < 140 {
+			return truncRunes(t+" · "+bodyExcerpt, 140)
 		}
-		return truncRunes(t, 140)
-	}
-	cleanTitle := func(title string) string {
-		t := strings.TrimSpace(title)
-		t = strings.TrimLeft(t, "*")
-		t = strings.TrimSpace(t)
-		return truncRunes(t, 60)
+		return t
 	}
 	var stories []infocard.TopStory
 	sectionCount := map[string]int{}

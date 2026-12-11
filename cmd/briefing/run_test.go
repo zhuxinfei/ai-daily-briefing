@@ -9,6 +9,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,6 +18,29 @@ import (
 	"briefing-v3/internal/publish"
 	"briefing-v3/internal/store"
 )
+
+func TestBuildFallbackHeaderCardKeepsCompleteTitles(t *testing.T) {
+	main := strings.Repeat("完整主标题，不能按标点切分。", 5)
+	sub := strings.Repeat("English. Sidebar, headline; still continues. ", 3)
+	long := strings.Repeat("LongUnbrokenStoryTitle", 12)
+	items := []*store.IssueItem{
+		{Section: "product_update", Title: long + "1"},
+		{Section: "product_update", Title: "a"},
+		{Section: "product_update", Title: "b"},
+		{Section: "product_update", Title: "c"},
+		{Section: "research", Title: "d"},
+		{Section: "research", Title: "e"},
+		{Section: "research", Title: long + "2", BodyMD: "Description."},
+		{Section: "industry", Title: "f", BodyMD: "Description."},
+	}
+	h := buildFallbackHeaderCard(items, "- "+main+"\n"+sub+"\n"+long, 1, "2026-12-10")
+	if h.MainHeadline != main || h.SubHeadline != strings.TrimSpace(sub)+"\n"+long {
+		t.Fatalf("fallback lost main or sidebar title text: %+v", h)
+	}
+	if h.TopStories[0].Title != long+"1" || h.TopStories[6].Title != long+"2" || h.TopStories[7].Title != "f · Description." {
+		t.Fatalf("fallback lost story title or short description: %+v", h.TopStories)
+	}
+}
 
 func TestPipelineOpenSourceDiscoveryRespectsHistoryWithoutRankedItems(t *testing.T) {
 	t.Chdir(t.TempDir())
