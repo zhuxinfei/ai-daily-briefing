@@ -47,6 +47,16 @@ func TestRuleBasedHeader(t *testing.T) {
 	}
 }
 
+func TestRuleBasedHeaderKeepsCompleteTitles(t *testing.T) {
+	main := strings.Repeat("中文主标题，完整显示。", 6)
+	sub := strings.Repeat("English sidebar title with punctuation. ", 4)
+	title := strings.Repeat("UnbrokenStoryTitle", 20)
+	h := ruleBasedHeader([]*store.IssueItem{{Title: title}}, main+"\n"+strings.TrimSpace(sub)+"\n"+title)
+	if h.MainHeadline != main || h.SubHeadline != strings.TrimSpace(sub)+"\n"+title || h.TopStories[0].Title != title {
+		t.Fatalf("fallback lost title text: %+v", h)
+	}
+}
+
 // TestRuleBasedHeader_EmptyItems 边界: items 空时仍应返回非空 header (用 default 填).
 func TestRuleBasedHeader_EmptyItems(t *testing.T) {
 	h := ruleBasedHeader(nil, "")

@@ -234,12 +234,12 @@ func (g *llmGenerator) Generate(ctx context.Context, items []*store.IssueItem, s
 // 字段都填非空 default, 让 gen_info_card.py 渲染时不出现"空字段大留白".
 func ruleBasedHeader(items []*store.IssueItem, summary string) *HeaderCard {
 	summaryLines := splitNonBlankLines(summary)
-	mainHeadline := truncateRunes(firstOr(summaryLines, "今日 AI 早报"), 28)
+	mainHeadline := firstOr(summaryLines, "今日 AI 早报")
 	subHeadline := ""
 	if len(summaryLines) >= 2 {
-		subHeadline = truncateRunes(summaryLines[1], 30)
+		subHeadline = summaryLines[1]
 		if len(summaryLines) >= 3 {
-			subHeadline = subHeadline + "\n" + truncateRunes(summaryLines[2], 30)
+			subHeadline += "\n" + summaryLines[2]
 		}
 	}
 
@@ -271,7 +271,7 @@ func ruleBasedHeader(items []*store.IssueItem, summary string) *HeaderCard {
 			break
 		}
 		stories = append(stories, TopStory{
-			Title: truncateRunes(strings.TrimSpace(it.Title), 30),
+			Title: strings.TrimSpace(it.Title),
 			Tag:   sectionToTagZH(it.Section),
 		})
 	}

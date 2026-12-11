@@ -166,7 +166,7 @@ def load_font(path, size):
 
 # ----- Text wrapping ------------------------------------------------------
 
-def wrap_by_width(draw, text, font, max_width):
+def wrap_by_width(draw, text, font, max_width, *, full_title=False):
     """Smart wrap: ASCII alphanumeric runs are pulled as whole words
     (so "Spark" never gets split into "Spar" + "k"); CJK characters
     and punctuation still wrap per-char. If a single ASCII word is wider
@@ -181,6 +181,8 @@ def wrap_by_width(draw, text, font, max_width):
 
     def measure(s):
         bbox = draw.textbbox((0, 0), s, font=font)
+        if full_title:
+            return bbox[2] - min(0, bbox[0])
         return bbox[2] - bbox[0]
 
     while i < n:
@@ -199,8 +201,9 @@ def wrap_by_width(draw, text, font, max_width):
             word = text[i:j]
             i = j
             candidate = line + word
-            if measure(candidate) > max_width and line.strip():
-                out.append(line.rstrip())
+            if measure(candidate) > max_width and (line.strip() or full_title):
+                if line.strip():
+                    out.append(line.rstrip())
                 # If the word itself is wider than max_width, split it char-wise.
                 if measure(word) > max_width:
                     chunk = ""
@@ -511,18 +514,36 @@ def render_header_card(data, output_path, width, height,
     f_mono = load_font(font_bold_path, int(26 * scale))
     f_edition = load_font(font_bold_path, int(32 * scale))
     f_date = load_font(font_bold_path, int(40 * scale))
-    f_l1 = load_font(font_bold_path, int(64 * scale))                # L1 main headline (左大栏) 64 让 1 行容纳更多字
     f_lead = load_font(font_regular_path, int(26 * scale))           # 导语
-    f_l2 = load_font(font_bold_path, int(40 * scale))                # L2 right top (44→40 让 1 行容纳更多)
-    f_l3 = load_font(font_bold_path, int(30 * scale))                # L3 right top (36→30 防截断)
     f_section_label = load_font(font_bold_path, int(22 * scale))     # 红色 SECTION LABEL
     f_story_tag = load_font(font_bold_path, int(20 * scale))         # 故事 tag
-    f_story_title = load_font(font_bold_path, int(28 * scale))       # 中区故事 title
     f_keynum_value = load_font(font_bold_path, int(72 * scale))      # 数字 cell 大字
     f_keynum_label = load_font(font_regular_path, int(20 * scale))   # 数字 cell label
-    f_more_story = load_font(font_bold_path, int(26 * scale))        # 下区 more stories
     f_section_name = load_font(font_bold_path, int(28 * scale))      # 板块名
     f_section_count = load_font(font_bold_path, int(28 * scale))     # 板块计数 34→28 跟 name 对齐
+
+    title_fonts = {}
+
+    def draw_title(x, y, text, size, max_width, target_lines, spacing):
+        # Aim for the original line budget, but never trade completeness for it.
+        for candidate in (size, int(size * 0.9), int(size * 0.8)):
+            px = max(1, int(candidate * scale))
+            if px not in title_fonts:
+                title_fonts[px] = load_font(font_bold_path, px)
+            font = title_fonts[px]
+            lines = wrap_by_width(draw, text, font, max_width, full_title=True)
+            if len(lines) <= target_lines:
+                break
+        sample = draw.textbbox((0, 0), "好", font=font)
+        pitch = int((sample[3] - sample[1]) * spacing)
+        bottom = y
+        for line in lines:
+            bounds = draw.textbbox((0, 0), line, font=font)
+            y = max(y, bottom - bounds[1])
+            draw.text((x - min(0, bounds[0]), y), line, font=font, fill=INK_MAIN)
+            bottom = y + bounds[3]
+            y += pitch
+        return max(y, bottom)
 
     # ---- Masthead ----
     draw_masthead(
@@ -570,10 +591,7 @@ def render_header_card(data, output_path, width, height,
     # LEFT col: L1 + lead
     left_y = main_zone_top
     headline = data.get("main_headline") or "AI 资讯日报"
-    left_y = draw_wrapped(
-        draw, (pad_x, left_y), headline, f_l1, INK_MAIN,
-        left_w, line_spacing=1.08, max_lines=3,
-    )
+    left_y = draw_title(pad_x, left_y, headline, 64, left_w, 3, 1.08)
     left_y += int(18 * scale)
     lead = data.get("lead_paragraph", "").strip()
     if lead:
@@ -586,20 +604,13 @@ def render_header_card(data, output_path, width, height,
     right_y = main_zone_top
     sub_raw = data.get("sub_headline", "")
     sub_lines = [s.strip() for s in sub_raw.split("\n") if s.strip()]
-    highlight_specs = [
-        ("今日要闻", f_l2, INK_MAIN, 3),
-        ("次要看点", f_l3, INK_MAIN, 3),
-    ]
-    for i, (label, font, color, ml) in enumerate(highlight_specs):
+    for i, (label, size) in enumerate((("今日要闻", 40), ("次要看点", 30))):
         if i >= len(sub_lines):
             break
         draw.text((right_x, right_y), label,
                   font=f_section_label, fill=ACCENT_RED)
         right_y += int(30 * scale)
-        right_y = draw_wrapped(
-            draw, (right_x, right_y), sub_lines[i], font, color,
-            right_w, line_spacing=1.18, max_lines=ml,
-        )
+        right_y = draw_title(right_x, right_y, sub_lines[i], size, right_w, 3, 1.18)
         right_y += int(36 * scale)  # 28→36 副标题两段间距加宽
 
     # 主区底部对齐 (取较深的列)
@@ -617,29 +628,21 @@ def render_header_card(data, output_path, width, height,
     draw.text((pad_x, left_y), "TOP STORIES", font=f_section_label, fill=ACCENT_RED)
     left_y += int(34 * scale)
 
-    # 用户反馈"截断到一半看不懂": 改回 6 (2×3) 但加大 row_h 让每 cell
-    # 能容纳 3 行 wrap, title 长 60 字至少能一句话讲清楚.
     grid_stories = stories[:6]
-    if grid_stories:
-        col_inner_gap = int(28 * scale)
-        cell_w = (left_w - col_inner_gap) // 2
-        row_h = int(140 * scale)  # 96 → 140, 容纳 tag + 3 行 title
-        for i, st in enumerate(grid_stories):
-            row = i // 2
-            col = i % 2
+    col_inner_gap = int(28 * scale)
+    cell_w = (left_w - col_inner_gap) // 2
+    for i in range(0, len(grid_stories), 2):
+        row_end = left_y + int(140 * scale)
+        for col, st in enumerate(grid_stories[i:i + 2]):
             cx = pad_x + col * (cell_w + col_inner_gap)
-            cy = left_y + row * row_h
+            cy = left_y
             tag = (st.get("tag") or "").upper()
             if tag:
                 draw.text((cx, cy), tag, font=f_story_tag, fill=ACCENT_RED)
                 cy += int(26 * scale)
-            draw_wrapped(
-                draw, (cx, cy), st.get("title", ""),
-                f_story_title, INK_MAIN, cell_w,
-                line_spacing=1.20, max_lines=3,
-            )
-        n_rows = (len(grid_stories) + 1) // 2
-        left_y += n_rows * row_h
+            end = draw_title(cx, cy, st.get("title", ""), 28, cell_w, 3, 1.20)
+            row_end = max(row_end, end + int(12 * scale))
+        left_y = row_end
 
     # RIGHT: BY THE NUMBERS (4 cells in 2×2 grid)
     right_y = mid_zone_top
@@ -698,58 +701,41 @@ def render_header_card(data, output_path, width, height,
     # 自适应行距: footer 前剩余空间 / 行数, 均匀撑满.
     f_more_story_lg = load_font(font_bold_path, int(28 * scale))
     more_stories = stories[6:14]
-    footer_y = int(1480 * scale)
     n_per_col = 4
-    n_stories = min(8, len(more_stories))
-    avail_h = footer_y - left_y - int(16 * scale)
-    row_h = max(int(44 * scale), avail_h // n_per_col) if n_per_col > 0 else int(50 * scale)
-
+    avail_h = int(1480 * scale) - left_y - int(16 * scale)
+    row_h = max(int(44 * scale), avail_h // n_per_col)
     ms_col_gap = int(36 * scale)
     ms_col_w = (content_w - ms_col_gap) // 2
+    col_y = [left_y, left_y]
+    content_end = left_y
 
-    def _draw_more_story(st, cx, cy, col_w):
+    for i, st in enumerate(more_stories):
+        col = i // n_per_col
+        cx = pad_x + col * (ms_col_w + ms_col_gap)
+        cy = col_y[col]
         tag = (st.get("tag") or "").strip()
-        title = (st.get("title") or "").strip()
+        tag_w = 0
         if tag:
             tag_text = tag + " · "
-            tag_bbox = draw.textbbox((0, 0), tag_text, font=f_more_story_lg)
-            tag_w = tag_bbox[2] - tag_bbox[0]
+            bbox = draw.textbbox((0, 0), tag_text, font=f_more_story_lg)
+            tag_w = bbox[2] - bbox[0]
             draw.text((cx, cy), tag_text, font=f_more_story_lg, fill=ACCENT_RED)
-            title_x = cx + tag_w
-            avail_w = col_w - tag_w
-        else:
-            title_x = cx
-            avail_w = col_w
-        title_runes = list(title)
-        fit_title = title
-        for cut in range(len(title_runes), 0, -1):
-            tt = "".join(title_runes[:cut])
-            if cut < len(title_runes):
-                tt += "…"
-            tbbox = draw.textbbox((0, 0), tt, font=f_more_story_lg)
-            if tbbox[2] - tbbox[0] <= avail_w:
-                fit_title = tt
-                break
-        draw.text((title_x, cy), fit_title, font=f_more_story_lg, fill=INK_MAIN)
+        end = draw_title(cx + tag_w, cy, (st.get("title") or "").strip(),
+                         28, ms_col_w - tag_w, 2, 1.20)
+        col_y[col] = max(cy + row_h, end + int(12 * scale))
+        content_end = max(content_end, end)
 
-    # 左列: stories 0-3, 右列: stories 4-7
-    for i, st in enumerate(more_stories[:n_stories]):
-        col = i // n_per_col  # 0=左, 1=右
-        row = i % n_per_col
-        cx = pad_x + col * (ms_col_w + ms_col_gap)
-        cy = left_y + row * row_h
-        _draw_more_story(st, cx, cy, ms_col_w)
-
-    # RIGHT 板块速览已删 — MORE STORIES 占满整个 bot zone, 视觉上不再
-    # 出现 "row-by-row 对齐误解" 的问题. 各板块条目数信息可以用 BY THE
-    # NUMBERS 的统计 cell 表达 (e.g. 1 个 cell 显示总条目数).
-    pass
+    needed_height = content_end + int(16 * scale) + 80
+    if needed_height > height:
+        # Layout depends on width, so repaint once at the measured height before saving.
+        return render_header_card(data, output_path, width, needed_height,
+                                  font_bold_path, font_regular_path)
 
     # ===== Footer bar =====
     draw_footer_bar(
         draw, width, height,
         left_text="briefing-v3 · hero",
-        right_text="HEADLINE · 1600 × 1600",
+        right_text=f"HEADLINE · {width} × {height}",
         font=f_mono,
     )
 
